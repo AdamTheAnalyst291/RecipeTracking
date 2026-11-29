@@ -16,7 +16,7 @@ with planned as (
         r.cost_per_serving_cents * p.servings as cost_cents,
         r.price_date
     from {{ ref('stg_planned_meals') }} p
-    join {{ ref('mart_recipe_cost') }} r on r.recipe_id = p.recipe_id
+    left join {{ ref('mart_recipe_cost') }} r on r.recipe_id = p.recipe_id
 ),
 
 plan_weeks as (

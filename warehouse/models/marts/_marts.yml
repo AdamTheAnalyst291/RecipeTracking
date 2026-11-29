@@ -1,7 +1,7 @@
 version: 2
 
-# The kitchen marts (card W2a) and money marts (card W2b), ADR-28: tables, the only part of the warehouse a reader with
-# rights on marts alone can use. These descriptions are what describes them to that reader.
+# The kitchen marts (card W2a) and money marts (card W2b, ADR-27), ADR-28: tables, the only
+# part of the warehouse a reader with rights on marts alone can use. These descriptions are what describes them to that reader.
 
 models:
   - name: mart_recipe_cost
@@ -228,12 +228,14 @@ models:
       money out less refunds, counted on posted dates, a split in each part's category.
       Uncategorized money counts nowhere, and not-spending categories (transfers, pay, other
       income) are left out, so they are never spending or a refund. One row per category and
-      month with any such money; a category with nothing that month has no row. Payees and
+      month with any such money, whichever way it nets; a category with nothing that month has
+      no row. (The app's screen also shows Groceries or a budgeted category at 0, and hides an
+      unbudgeted category whose month is money in; the numbers are the same.) Payees and
       descriptions are not here.
     data_tests:
       - unique_combination_of_columns:
           arguments:
-            combination_of_columns: [category_id, spend_month]
+            combination_of_columns: [household_id, category_id, spend_month]
     columns:
       - name: household_id
         description: The household whose money it is.
