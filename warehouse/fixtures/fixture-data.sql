@@ -149,3 +149,39 @@ INSERT pantry_snapshot (product_id, snapshot_date, stock_quantity, unit_id, pack
   ('00000000-0000-0000-0000-0000000000c5', '2026-11-26', 1000, @g, NULL, NULL, NULL);
 INSERT cooked_event (household_id, recipe_id, recipe_name, servings_made, cooked_at) VALUES
   (@home, '00000000-0000-0000-0000-0000000000d1', N'Pad kra pao กะเพรา', 1.2, '2026-11-25T18:00:00');
+
+-- Money marts (card W2b). tests/assert_fixture_monthly_spend.sql and
+-- assert_fixture_grocery_spend_vs_plan.sql work these out by hand, with the money above.
+-- Weeks run Monday to Sunday: 11-22 is a Sunday, 11-23, 11-30 and 12-07 are Mondays.
+DECLARE @acct UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000101';
+DECLARE @groceries UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000201';
+DECLARE @household UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000202';
+DECLARE @transfers UNIQUEIDENTIFIER = '00000000-0000-0000-0000-000000000203';
+
+-- October groceries; uncategorized money out; a grocery refund; a split with one part in a
+-- not-spending category; December groceries; a categorized transfer in (never a refund); and a
+-- Household refund bigger than that month's Household spending.
+INSERT money_transaction (id, household_id, account_id, posted_on, amount_cents, payee, description, plaid_transaction_id, category_id, category_source) VALUES
+  ('00000000-0000-0000-0000-000000000305', @home, @acct, '2026-10-31', -2000, N'Fixture Grocer', N'GROCER #12', N'fixture-txn-5', @groceries, 'rule'),
+  ('00000000-0000-0000-0000-000000000306', @home, @acct, '2026-11-26', -999, N'Unknown', N'POS 4411', N'fixture-txn-6', NULL, NULL),
+  ('00000000-0000-0000-0000-000000000307', @home, @acct, '2026-11-27', 1200, N'Fixture Grocer', N'GROCER REFUND', N'fixture-txn-7', @groceries, 'manual'),
+  ('00000000-0000-0000-0000-000000000308', @home, @acct, '2026-11-30', -7000, N'Big Box', N'BIG BOX 77 CASHBACK', N'fixture-txn-8', NULL, NULL),
+  ('00000000-0000-0000-0000-000000000309', @home, @acct, '2026-12-01', -8000, N'Fixture Grocer', N'GROCER #12', N'fixture-txn-9', @groceries, 'rule'),
+  ('00000000-0000-0000-0000-000000000310', @home, @acct, '2026-12-02', 5000, N'Savings', N'TRANSFER IN', N'fixture-txn-10', @transfers, 'manual'),
+  ('00000000-0000-0000-0000-000000000311', @home, @acct, '2026-12-03', 3000, N'Big Box', N'BIG BOX RETURN', N'fixture-txn-11', @household, 'manual');
+INSERT money_split (transaction_id, household_id, category_id, position, amount_cents) VALUES
+  ('00000000-0000-0000-0000-000000000308', @home, @groceries, 1, -4000),
+  ('00000000-0000-0000-0000-000000000308', @home, @transfers, 2, -3000);
+
+-- Groceries' budget changes from December; November's carries forward until then.
+INSERT money_budget (household_id, category_id, starts_on, amount_cents) VALUES
+  (@home, @groceries, '2026-12-01', 50000);
+
+-- Planned meals besides the two above (pad kra pao 11-30, creme brulee 12-01, both with no cost):
+-- week of 11-23, lime rice pudding x4 and flatbread x3; week of 11-30, lime rice pudding x2 on
+-- the Sunday; week of 12-07, lime rice pudding x1 on the Monday, with no grocery spend.
+INSERT planned_meal (household_id, plan_date, meal_slot, recipe_id, servings) VALUES
+  (@home, '2026-11-23', 'dinner', '00000000-0000-0000-0000-0000000000d3', 4),
+  (@home, '2026-11-25', 'lunch', '00000000-0000-0000-0000-0000000000d4', 3),
+  (@home, '2026-12-06', 'snack', '00000000-0000-0000-0000-0000000000d3', 2),
+  (@home, '2026-12-07', 'breakfast', '00000000-0000-0000-0000-0000000000d3', 1);

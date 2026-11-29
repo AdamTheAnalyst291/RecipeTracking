@@ -94,11 +94,11 @@ outside=$(q "$db" "SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.sc
 [ "$outside" -eq 0 ] || fail "dbt built $outside objects outside marts"
 ok "nothing was built outside marts"
 
-[ "$(q "$db" "SELECT COUNT(*) FROM marts.stg_money_splits")" -eq 2 ] || fail "stg_money_splits should show the fixture's 2 splits"
+[ "$(q "$db" "SELECT COUNT(*) FROM marts.stg_money_splits")" -eq 4 ] || fail "stg_money_splits should show the fixture's 4 split parts"
 ok "the staging views read the fixture rows"
 
 echo "Breaking a split so it no longer adds up"
-q "$db" "UPDATE money_split SET amount_cents = -2400 WHERE position = 2" > /dev/null
+q "$db" "UPDATE money_split SET amount_cents = -2400 WHERE transaction_id = '00000000-0000-0000-0000-000000000303' AND position = 2" > /dev/null
 if run_dbt test --select assert_splits_add_up_to_their_transaction > /dev/null; then
   fail "the tests should catch splits that don't add up"
 fi

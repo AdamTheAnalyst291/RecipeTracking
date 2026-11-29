@@ -5,7 +5,7 @@ dbt builds the `marts` schema inside the kitchen app's own Azure SQL database, f
 - `models/staging/_sources.yml`: the app's tables in `dbo`, including the daily `pantry_snapshot` (card K4).
 - `models/staging/stg_*.sql`: one view per source table, with renamed columns and money also in dollars. The marts in cards W2a and W2b build on these.
 - `models/intermediate/`: views for the working steps: units in base units, typical food conversions, the prices seen for each food, one price per food and day, and each ingredient line's cost.
-- `models/marts/`: tables. `mart_recipe_cost`, `mart_price_history`, `mart_pantry_daily` and `mart_pantry_unaccounted_use` (card W2a). Every column is described.
+- `models/marts/`: tables. `mart_recipe_cost`, `mart_price_history`, `mart_pantry_daily` and `mart_pantry_unaccounted_use` (card W2a); `mart_monthly_spend_by_category` and `mart_grocery_spend_vs_plan_weekly` (card W2b). Every column is described.
 - `seeds/`: two CSVs edited by hand. `food_unit_conversions.csv` (a cup of flour in grams) and `store_aliases.csv` (other spellings of a store). Each nightly build reloads them.
 - `models/staging/_staging.yml` and `tests/`: the dbt tests. They gate every build.
 - `macros/generate_schema_name.sql`: everything builds in `marts`, whatever schema a model names.
@@ -26,6 +26,13 @@ Recipe cost is calculated only in `mart_recipe_cost` (ADR-28). Anything that sho
 ## Unaccounted pantry use
 
 `mart_pantry_unaccounted_use` is **not** measured waste. The app records nothing thrown away, so it counts stock that went down between snapshots and that cooking doesn't explain. Treat it as an upper bound: eating outside recipes, stock corrections and missed snapshots land in it too. It undercounts on restock days. A "threw it out" action in the app would let real waste replace it.
+
+## Money marts
+
+Spend in the marts is the app's spend (ADR-27), the one `packages/db/src/budgets.ts` shows: money out less refunds, by posted date, a split counted in each part's category, uncategorized money and not-spending categories left out. `int_money_spending_parts` holds that definition once; both money marts read it.
+
+- `mart_monthly_spend_by_category`: spend per category and month, with the budget in force that month. `tests/assert_monthly_spend_matches_app_budgets.sql` runs a copy of the app's own query against the app tables on every build, Dev included, and fails where the two differ. If `budgets.ts` changes how it counts spend, change that copy and the intermediate model together.
+- `mart_grocery_spend_vs_plan_weekly`: per Monday-to-Sunday week, the planned meals and what they cost (recipe cost per serving from `mart_recipe_cost`, times servings planned) against Groceries spend. The plan's cost is shown only when every meal that week has one; `costed_meals_cost_cents` is the part that is known. Groceries is the spending category named Groceries, as the app finds it. Food bought one week is often eaten the next, so read the difference over several weeks.
 
 ## One adapter override
 
