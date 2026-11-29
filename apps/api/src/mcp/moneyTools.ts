@@ -8,11 +8,11 @@
  * untrusted data: results say so, strip control characters and are capped in size.
  */
 import { createHash } from "node:crypto";
-import { MoneyError, type Budgets, type Money, type ReceiptSplitProposal, type ReceiptSplits, type Transaction } from "@kitchen/db";
+import { MAX_SEARCH_OFFSET, MoneyError, type Budgets, type Money, type ReceiptSplitProposal, type ReceiptSplits, type Transaction } from "@kitchen/db";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import type { SignedInUser } from "../auth.js";
-import { clean, cleanOrNull, GUID, json, MCP_LIMITS, toolError } from "./results.js";
+import { capped, clean, cleanOrNull, GUID, json, MCP_LIMITS, toolError } from "./results.js";
 import type { RunTool } from "./writeTools.js";
 
 /** Everything the money tools may call, for the signed-in member's household: reads, and confirming a receipt split. */
@@ -51,7 +51,7 @@ function transactionBody(tx: Transaction) {
  * A short digest of what a proposal would save: the charge, its amount and each part. confirm
  * only goes ahead when the split it would save has the key of the one the person was shown.
  */
-function proposalKey(p: ReceiptSplitProposal): string {
+function keyOf(p: ReceiptSplitProposal): string {
   const saved = { receipt: p.receipt.id, transaction: p.transaction.id, amountCents: p.transaction.amountCents, parts: p.parts.map((part) => [part.categoryId, part.amountCents, part.lines]) };
   return createHash("sha256").update(JSON.stringify(saved)).digest("hex").slice(0, 16);
 }
@@ -59,7 +59,7 @@ function proposalKey(p: ReceiptSplitProposal): string {
 /** A proposal as the tools give it, the receipt's and the bank's text cleaned. */
 function proposalBody(p: ReceiptSplitProposal, names: Map<string, string>) {
   return {
-    receipt: { ...p.receipt, store: clean(p.receipt.store) },
+    receipt: { id: p.receipt.id, store: clean(p.receipt.store), date: p.receipt.date, totalCents: p.receipt.totalCents },
     transaction: transactionBody(p.transaction),
     lines: p.lines.map((l) => ({
       line: l.line,
@@ -70,7 +70,14 @@ function proposalBody(p: ReceiptSplitProposal, names: Map<string, string>) {
       category: l.categoryId === null ? null : clean(names.get(l.categoryId) ?? ""),
       categoryId: l.categoryId,
     })),
-    parts: p.parts.map((part) => ({ ...part, category: clean(part.category) })),
+    parts: p.parts.map((part) => ({
+      category: clean(part.category),
+      categoryId: part.categoryId,
+      lines: part.lines,
+      linesCents: part.linesCents,
+      extraCents: part.extraCents,
+      amountCents: part.amountCents,
+    })),
     extraCents: p.extraCents,
     problem: p.problem === null ? null : clean(p.problem),
     confirmed: p.confirmed,
@@ -79,7 +86,7 @@ function proposalBody(p: ReceiptSplitProposal, names: Map<string, string>) {
 
 export function registerMoneyTools(server: McpServer, user: SignedInUser, access: MoneyToolAccess, run: RunTool, now: () => Date): void {
   /** Runs a money tool; what the money stores refuse is worded for the person. */
-  const money = (tool: string, body: (tools: MoneyTools) => Promise<ReturnType<typeof json>>) =>
+  const runMoney = (tool: string, body: (tools: MoneyTools) => Promise<ReturnType<typeof json>>) =>
     run(tool, async () => {
       try {
         return await body(await access(user));
@@ -109,12 +116,12 @@ export function registerMoneyTools(server: McpServer, user: SignedInUser, access
         minCents: cents.optional().describe("At least this size, in cents, whichever way the money went: 5000 for $50."),
         maxCents: cents.optional().describe("At most this size, in cents, whichever way the money went."),
         limit: z.number().int().min(1).max(MCP_LIMITS.transactions).optional().describe(`How many on this page; ${MCP_LIMITS.transactions} at most.`),
-        offset: z.number().int().min(0).max(100_000).optional().describe("nextOffset from the page before."),
+        offset: z.number().int().min(0).max(MAX_SEARCH_OFFSET).optional().describe("nextOffset from the page before."),
       }),
       annotations: readOnly,
     },
     (input) =>
-      money("search_transactions", async ({ money, householdId }) => {
+      runMoney("search_transactions", async ({ money, householdId }) => {
         const { category, limit = MCP_LIMITS.transactions, offset = 0, ...search } = input;
         let categoryId: string | undefined;
         if (category !== undefined) {
@@ -156,22 +163,23 @@ export function registerMoneyTools(server: McpServer, user: SignedInUser, access
       annotations: readOnly,
     },
     (input) =>
-      money("get_spending_by_category", async ({ budgets, householdId }) => {
+      runMoney("get_spending_by_category", async ({ budgets, householdId }) => {
         const range = monthsAsked(input, now());
         if (typeof range === "string") return toolError(range);
         const months = [];
         for (const m of range) {
           const { lines } = await budgets.month(householdId, m);
-          const capped = lines.slice(0, MCP_LIMITS.categories);
+          const page = capped(lines, MCP_LIMITS.categories);
           months.push({
             month: m,
-            lines: capped.map((l) => ({
+            lines: page.items.map((l) => ({
               category: clean(l.category),
               spentCents: l.spentCents,
               budgetCents: l.budgetCents,
               leftCents: l.budgetCents === null ? null : l.budgetCents - l.spentCents,
               budgetFrom: l.budgetFrom,
             })),
+            truncated: page.truncated,
             totalSpentCents: lines.reduce((sum, l) => sum + l.spentCents, 0),
           });
         }
@@ -192,7 +200,7 @@ export function registerMoneyTools(server: McpServer, user: SignedInUser, access
       annotations: readOnly,
     },
     () =>
-      money("get_receipts_to_split", async ({ receiptSplits, householdId }) => {
+      runMoney("get_receipts_to_split", async ({ receiptSplits, householdId }) => {
         const waiting = await receiptSplits.waiting(householdId, MCP_LIMITS.receiptsToSplit);
         return json({
           receipts: waiting.map((r) => ({ id: r.id, store: clean(r.store), date: r.date, totalCents: r.totalCents, matches: r.matches.slice(0, MCP_LIMITS.transactions).map(transactionBody) })),
@@ -227,12 +235,12 @@ export function registerMoneyTools(server: McpServer, user: SignedInUser, access
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     ({ step, receiptId, transactionId, choices = [], proposalKey: agreed }) =>
-      money("split_transaction", async ({ money, receiptSplits, householdId }) => {
+      runMoney("split_transaction", async ({ money, receiptSplits, householdId }) => {
         const receipt = receiptId.toLowerCase();
         const charge = transactionId.toLowerCase();
         const picked = choices.map((c) => ({ line: c.line, categoryId: c.categoryId.toLowerCase() }));
         const proposal = await receiptSplits.propose(householdId, receipt, charge, picked);
-        const key = proposalKey(proposal);
+        const key = keyOf(proposal);
 
         if (step === "propose") {
           const all = await money.categories(householdId);

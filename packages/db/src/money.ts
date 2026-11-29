@@ -178,7 +178,8 @@ const MAX_NAME = 100;
 const MAX_PATTERN = 200;
 const MAX_TRANSACTIONS = 500;
 const MAX_IMPORT = 5000;
-const MAX_OFFSET = 100_000;
+/** The furthest a search can page. */
+export const MAX_SEARCH_OFFSET = 100_000;
 const MAX_SEARCH_TEXT = 200;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -194,6 +195,7 @@ const wholeCents = (value: unknown, what: string) => {
 function searchWhere(search: TransactionSearch): { where: string; inputs: (r: mssql.Request) => mssql.Request } {
   const clauses: string[] = [];
   const params: ((r: mssql.Request) => mssql.Request)[] = [];
+  if (search.from !== undefined && search.to !== undefined && search.to < search.from) throw new MoneyError("invalid", "to must be the same day as from or later.");
   const date = (value: unknown, what: string) => {
     if (typeof value !== "string" || !DATE.test(value) || Number.isNaN(Date.parse(value))) throw new MoneyError("invalid", `${what} is a date written YYYY-MM-DD.`);
     return value;
@@ -569,7 +571,7 @@ export function createMoney(pool: mssql.ConnectionPool): Money {
       if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TRANSACTIONS) {
         throw new MoneyError("invalid", `The limit must be a whole number from 1 to ${MAX_TRANSACTIONS}.`);
       }
-      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET) throw new MoneyError("invalid", `The offset must be a whole number from 0 to ${MAX_OFFSET}.`);
+      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_SEARCH_OFFSET) throw new MoneyError("invalid", `The offset must be a whole number from 0 to ${MAX_SEARCH_OFFSET}.`);
       const { where, inputs } = searchWhere(search);
       const totals = (
         await inputs(onPool().input("h", GUID, householdId)).query(

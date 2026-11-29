@@ -185,7 +185,7 @@ describe.skipIf(!testServer)("MCP money tools", () => {
 
     it("refuses inputs it can't use", async () => {
       const client = await signedIn();
-      for (const args of [{ from: "2026-13-01" }, { minCents: -1 }, { minCents: 1.5 }, { text: "x".repeat(101) }, { offset: -1 }, { direction: "sideways" }]) {
+      for (const args of [{ from: "2026-13-01" }, { from: "2026-11-20", to: "2026-11-19" }, { minCents: -1 }, { minCents: 1.5 }, { text: "x".repeat(101) }, { offset: -1 }, { direction: "sideways" }]) {
         expect((await call(client, "search_transactions", args)).isError, JSON.stringify(args)).toBe(true);
       }
     });
@@ -206,6 +206,7 @@ describe.skipIf(!testServer)("MCP money tools", () => {
             { category: "Groceries", spentCents: 7792, budgetCents: 60000, leftCents: 52208, budgetFrom: "2026-10" },
             { category: "Eating out", spentCents: 475, budgetCents: null, leftCents: null, budgetFrom: null },
           ],
+          truncated: false,
           totalSpentCents: 8267,
         },
       ]);

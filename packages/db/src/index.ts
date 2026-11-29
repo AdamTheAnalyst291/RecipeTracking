@@ -67,6 +67,7 @@ export {
 } from "./cooking.js";
 export { matchUnit } from "./mealie/map.js";
 export {
+  MAX_SEARCH_OFFSET,
   MAX_SPLITS,
   MoneyError,
   checkSplits,
