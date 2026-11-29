@@ -1,9 +1,14 @@
-import type { MoneyCategory, MoneyTransaction, ReceiptSplitProposal, WaitingReceipt } from "@kitchen/shared";
+import type { MoneyCategory, MoneyTransaction, ReceiptSplitProposal, ReceiptSplitRequest, WaitingReceipt } from "@kitchen/shared";
 import { useEffect, useState } from "react";
 import type { MoneyApi } from "./api.js";
 import { centsText } from "./format.js";
 
 const reasonOf = (error: unknown) => (error instanceof Error && error.message ? error.message : "Something went wrong.");
+/** What the API is asked for: the charge, and the person's line choices. */
+const splitRequest = (chargeId: string, choices: ReadonlyMap<number, string>): ReceiptSplitRequest => ({
+  transactionId: chargeId,
+  choices: [...choices].map(([line, categoryId]) => ({ line, categoryId })),
+});
 const partsText = (t: MoneyTransaction) => t.splits.map((s) => `${s.category} ${centsText(s.amountCents)}`).join(" · ") || (t.category ?? "");
 
 /**
@@ -90,18 +95,25 @@ function Proposal(props: {
   const [proposal, setProposal] = useState<ReceiptSplitProposal | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const request = () => ({ transactionId: charge.id, choices: [...choices].map(([line, categoryId]) => ({ line, categoryId })) });
+  /** A proposal for the latest choices is on its way; Confirm waits for it, so what's confirmed is what's shown. */
+  const [loading, setLoading] = useState(true);
 
   // The proposal is worked out again by the API on every change; that reads only.
   useEffect(() => {
     let cancelled = false;
-    api.proposeReceiptSplit(receipt.id, { transactionId: charge.id, choices: [...choices].map(([line, categoryId]) => ({ line, categoryId })) }).then(
+    setLoading(true);
+    api.proposeReceiptSplit(receipt.id, splitRequest(charge.id, choices)).then(
       (p) => {
         if (cancelled) return;
         setProposal(p);
         setProblem(null);
+        setLoading(false);
       },
-      (error: unknown) => !cancelled && setProblem(reasonOf(error)),
+      (error: unknown) => {
+        if (cancelled) return;
+        setProblem(reasonOf(error));
+        setLoading(false);
+      },
     );
     return () => {
       cancelled = true;
@@ -111,7 +123,7 @@ function Proposal(props: {
   const confirm = async () => {
     setBusy(true);
     try {
-      props.onConfirmed(await api.confirmReceiptSplit(receipt.id, request()));
+      props.onConfirmed(await api.confirmReceiptSplit(receipt.id, splitRequest(charge.id, choices)));
     } catch (error) {
       setProblem(reasonOf(error));
       setBusy(false);
@@ -168,6 +180,9 @@ function Proposal(props: {
               </li>
             ))}
           </ul>
+          {(proposal.transaction.splits.length > 0 || proposal.transaction.category) && !proposal.confirmed && (
+            <p className="money-meta">Confirming replaces what the charge has now: {partsText(proposal.transaction)}.</p>
+          )}
           {proposal.parts.length > 0 && <p className="money-left">Adds up to the charge, {centsText(proposal.parts.reduce((sum, p) => sum + p.amountCents, 0))}.</p>}
         </>
       )}
@@ -177,7 +192,7 @@ function Proposal(props: {
         </p>
       )}
       <div className="money-split-actions">
-        <button type="button" disabled={busy || !proposal || blocked !== null} onClick={() => void confirm()}>
+        <button type="button" disabled={busy || loading || !proposal || blocked !== null} onClick={() => void confirm()}>
           Confirm split
         </button>
         <button type="button" onClick={props.onCancel}>

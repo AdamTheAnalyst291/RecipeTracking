@@ -167,6 +167,20 @@ describe.skipIf(!testServer)("receipt-matched splits", () => {
       expect((await splits.propose(h, receiptId, charge("tx-target").id)).confirmed).toBe(true);
     });
 
+    it("refuses to move a confirmed receipt onto another charge, leaving the first split as it was", async () => {
+      const second = { ...fixture.transactions[0]!, transaction_id: "tx-target-again", date: "2026-11-21" };
+      const { h, receiptId, charge } = await trip({ transactions: [...fixture.transactions, second] });
+      await splits.confirm(h, receiptId, charge("tx-target").id);
+      const before = await snapshot(h);
+      expect(await rejection(splits.confirm(h, receiptId, charge("tx-target-again").id))).toMatchObject({
+        code: "conflict",
+        message: "This receipt was already split onto another charge.",
+      });
+      expect(await snapshot(h)).toEqual(before);
+      // Confirming it again on the same charge, with other choices, is still allowed.
+      await splits.confirm(h, receiptId, charge("tx-target").id);
+    });
+
     it("sets one category by hand when every line is in it", async () => {
       const { h, receiptId, groceries, charge } = await trip();
       const all = [3, 4, 5, 6].map((line) => ({ line, categoryId: groceries }));

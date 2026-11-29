@@ -70,6 +70,16 @@ describe("the money screen: receipt-matched splits", () => {
     expect(within(await receipt()).getByText(/No matching charge yet/)).toBeTruthy();
   });
 
+  it("warns when confirming would replace the category the charge already has", async () => {
+    const { user } = await openReceipts((a) => {
+      addTargetTrip(a);
+      Object.assign(a.txs[0]!, { categoryId: "c-household", category: "Household", categorySource: "manual" });
+    });
+    await user.click(within(await receipt()).getByRole("button", { name: /Split the charge/ }));
+    const proposal = await screen.findByRole("group", { name: /Proposed split/ });
+    expect(await within(proposal).findByText("Confirming replaces what the charge has now: Household.")).toBeTruthy();
+  });
+
   it("won't confirm while a line has no category", async () => {
     const { api, user } = await openReceipts((a) => {
       addTargetTrip(a);

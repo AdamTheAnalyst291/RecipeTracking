@@ -225,7 +225,21 @@ export function createReceiptSplits(pool: mssql.ConnectionPool): ReceiptSplits {
 
     confirm(householdId, receiptId, transactionId, choices = []) {
       return inDatabaseTransaction(pool, async (request) => {
-        // Locked first, so the bank import can't change the amount between the check and the write.
+        // The receipt is locked first, then the charge (always in that order), so two confirms of
+        // one receipt run one after the other, and the bank import can't change the amount
+        // between the check and the write.
+        const link = await request()
+          .input("h", GUID, householdId)
+          .input("r", GUID, receiptId)
+          .query(
+            `SELECT rt.transaction_id AS transactionId FROM receipt r WITH (UPDLOCK, ROWLOCK)
+             LEFT JOIN receipt_transaction rt ON rt.receipt_id = r.id WHERE r.id = @r AND r.household_id = @h`,
+          );
+        const locked = link.recordset[0] as { transactionId: string | null } | undefined;
+        if (!locked) throw new MoneyError("not-found", "There's no such receipt.");
+        if (locked.transactionId !== null && id(locked.transactionId) !== id(transactionId)) {
+          throw new MoneyError("conflict", "This receipt was already split onto another charge.");
+        }
         const { amountCents } = await lockTransaction(request, householdId, transactionId);
         const proposal = await buildProposal(request, householdId, receiptId, transactionId, choices);
         if (proposal.problem) throw new MoneyError("invalid", proposal.problem);
