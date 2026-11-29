@@ -1,7 +1,7 @@
 import type { HttpHandler, HttpMethod } from "@azure/functions";
 import { withAuth, type AuthenticatedHandler, type Challenge } from "./auth.js";
 import { bankServices } from "./bank/services.js";
-import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
+import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, moneyToolAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
 import { createCookingHandler } from "./functions/cooking.js";
 import { health } from "./functions/health.js";
 import { meHandler } from "./functions/me.js";
@@ -39,6 +39,7 @@ const mcp = createMcpHandlers({
   cooking: cookingAccess,
   receipts: receiptAccess,
   fetchPage,
+  money: moneyToolAccess(),
 });
 
 interface RouteBase {
@@ -96,7 +97,7 @@ const specs: RouteSpec[] = [
   { name: "moneyBankLinkToken", route: "money/bank-link-token", methods: ["POST"], access: "household", handler: banks.linkToken },
   { name: "moneyBankSync", route: "money/bank-sync", methods: ["POST"], access: "household", handler: banks.sync },
   { name: "moneyBankSandboxResetLogin", route: "money/banks/{id}/sandbox-reset-login", methods: ["POST"], access: "household", handler: banks.sandboxResetLogin },
-  // The MCP server for Claude (ADR-26): read tools (card P1) and write tools (card P2). GET and
+  // The MCP server for Claude (ADR-26): read tools (card P1), write tools (card P2) and money tools (card $5). GET and
   // DELETE answer 405, as a stateless server does. Its 401 points clients at the metadata below.
   { name: "mcp", route: "mcp", methods: ["POST", "GET", "DELETE"], access: "household", handler: mcp.mcp, challenge: mcp.challenge },
   // RFC 9728 protected resource metadata: which Entra tenant signs MCP clients in. Public by design.

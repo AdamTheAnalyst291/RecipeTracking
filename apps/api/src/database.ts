@@ -2,6 +2,7 @@ import { connectEntra, createBanks, createBudgets, createCooking, createMealPlan
 import type { BankAccess } from "./functions/banks.js";
 import type { CookingAccess } from "./functions/cooking.js";
 import type { MealPlanAccess } from "./functions/mealPlan.js";
+import type { MoneyToolAccess } from "./mcp/moneyTools.js";
 import type { ReceiptAccess } from "./mcp/receiptTool.js";
 import type { BudgetAccess } from "./functions/budgets.js";
 import type { MoneyAccess } from "./functions/money.js";
@@ -114,4 +115,28 @@ export const bankAccess: BankAccess = async (user) => {
 export async function banksForJobs() {
   const db = await getPool();
   return { banks: createBanks(db), money: createMoney(db) };
+}
+
+/**
+ * The money tools' stores (card $5) for the signed-in member's household. Only the methods the
+ * tools may call are handed over, so no tool can reach a write beyond confirming a receipt split.
+ */
+export function moneyToolAccess(open: () => Promise<Pool> = getPool): MoneyToolAccess {
+  return async (user) => {
+    const db = await open();
+    const householdId = await resolveHousehold(db, { objectId: user.objectId, displayName: user.name });
+    const money = createMoney(db);
+    const budgets = createBudgets(db);
+    const receiptSplits = createReceiptSplits(db);
+    return {
+      householdId,
+      money: { searchTransactions: (h, search) => money.searchTransactions(h, search), categories: (h) => money.categories(h) },
+      budgets: { month: (h, month) => budgets.month(h, month) },
+      receiptSplits: {
+        waiting: (h, limit) => receiptSplits.waiting(h, limit),
+        propose: (h, r, t, choices) => receiptSplits.propose(h, r, t, choices),
+        confirm: (h, r, t, choices) => receiptSplits.confirm(h, r, t, choices),
+      },
+    };
+  };
 }

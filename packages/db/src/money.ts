@@ -104,6 +104,38 @@ export interface TransactionFilter {
   limit?: number;
 }
 
+/** What to look for among the household's transactions. Every field narrows the search. */
+export interface TransactionSearch {
+  /** Posted on or after, `YYYY-MM-DD`. */
+  from?: string;
+  /** Posted on or before, `YYYY-MM-DD`. */
+  to?: string;
+  /** Text anywhere in the payee or the description, ignoring case. */
+  text?: string;
+  /** In this category: its own, or any part of its split. */
+  categoryId?: string;
+  /** Only transactions with neither a category nor splits. */
+  uncategorized?: boolean;
+  /** Money out (below 0) or in. */
+  direction?: "out" | "in";
+  /** At least this size in cents, whichever way the money went. */
+  minCents?: number;
+  /** At most this size in cents, whichever way the money went. */
+  maxCents?: number;
+  /** At most this many, newest first. Defaults to 50, at most 500. */
+  limit?: number;
+  /** Skips this many first, for the next page. */
+  offset?: number;
+}
+
+export interface TransactionSearchResult {
+  /** This page, newest first. */
+  transactions: Transaction[];
+  /** How many match in all, and what they add up to. */
+  count: number;
+  sumCents: number;
+}
+
 export interface Money {
   accounts(householdId: string): Promise<MoneyAccount[]>;
   categories(householdId: string): Promise<Category[]>;
@@ -115,6 +147,8 @@ export interface Money {
 
   /** Newest first. */
   transactions(householdId: string, filter?: TransactionFilter): Promise<Transaction[]>;
+  /** The transactions that match, a page at a time. Reads only. */
+  searchTransactions(householdId: string, search: TransactionSearch): Promise<TransactionSearchResult>;
   /** Sets one category by hand (or clears it with null). Any splits are replaced. */
   setCategory(householdId: string, transactionId: string, categoryId: string | null): Promise<Transaction>;
   /** Replaces the splits; they must add up to the transaction. An empty list un-splits it. */
@@ -144,6 +178,66 @@ const MAX_NAME = 100;
 const MAX_PATTERN = 200;
 const MAX_TRANSACTIONS = 500;
 const MAX_IMPORT = 5000;
+const MAX_OFFSET = 100_000;
+const MAX_SEARCH_TEXT = 200;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** `text` as a LIKE pattern that matches it literally, anywhere. */
+const containing = (text: string) => `%${text.replace(/[!%_[]/g, (c) => `!${c}`)}%`;
+
+const wholeCents = (value: unknown, what: string) => {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new MoneyError("invalid", `${what} must be a whole number of cents, 0 or more.`);
+  return value;
+};
+
+/** The WHERE clause for a search, and its inputs. Every value goes in as a parameter. */
+function searchWhere(search: TransactionSearch): { where: string; inputs: (r: mssql.Request) => mssql.Request } {
+  const clauses: string[] = [];
+  const params: ((r: mssql.Request) => mssql.Request)[] = [];
+  const date = (value: unknown, what: string) => {
+    if (typeof value !== "string" || !DATE.test(value) || Number.isNaN(Date.parse(value))) throw new MoneyError("invalid", `${what} is a date written YYYY-MM-DD.`);
+    return value;
+  };
+  if (search.from !== undefined) {
+    const from = date(search.from, "from");
+    clauses.push("t.posted_on >= @from");
+    params.push((r) => r.input("from", mssql.Date, from));
+  }
+  if (search.to !== undefined) {
+    const to = date(search.to, "to");
+    clauses.push("t.posted_on <= @to");
+    params.push((r) => r.input("to", mssql.Date, to));
+  }
+  if (search.text !== undefined) {
+    const text = search.text.trim();
+    if (text.length > MAX_SEARCH_TEXT) throw new MoneyError("invalid", `The search text can be at most ${MAX_SEARCH_TEXT} characters.`);
+    if (text) {
+      clauses.push("(t.payee LIKE @text ESCAPE '!' OR t.description LIKE @text ESCAPE '!')");
+      params.push((r) => r.input("text", mssql.NVarChar(MAX_SEARCH_TEXT * 2 + 2), containing(text)));
+    }
+  }
+  if (search.categoryId !== undefined) {
+    const categoryId = search.categoryId;
+    clauses.push("(t.category_id = @category OR EXISTS (SELECT 1 FROM money_split s WHERE s.transaction_id = t.id AND s.category_id = @category))");
+    params.push((r) => r.input("category", GUID, categoryId));
+  }
+  if (search.uncategorized) clauses.push("t.category_id IS NULL AND NOT EXISTS (SELECT 1 FROM money_split s WHERE s.transaction_id = t.id)");
+  if (search.direction !== undefined) {
+    if (search.direction !== "out" && search.direction !== "in") throw new MoneyError("invalid", "The direction is out or in.");
+    clauses.push(search.direction === "out" ? "t.amount_cents < 0" : "t.amount_cents > 0");
+  }
+  if (search.minCents !== undefined) {
+    const min = wholeCents(search.minCents, "minCents");
+    clauses.push("ABS(t.amount_cents) >= @min");
+    params.push((r) => r.input("min", mssql.BigInt, min));
+  }
+  if (search.maxCents !== undefined) {
+    const max = wholeCents(search.maxCents, "maxCents");
+    clauses.push("ABS(t.amount_cents) <= @max");
+    params.push((r) => r.input("max", mssql.BigInt, max));
+  }
+  return { where: clauses.map((c) => `AND ${c}`).join(" "), inputs: (r) => params.reduce((request, add) => add(request), r) };
+}
 
 function cleanName(name: unknown, what: string, max: number): string {
   const value = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
@@ -221,11 +315,18 @@ export async function inDatabaseTransaction<T>(pool: mssql.ConnectionPool, work:
   }
 }
 
-export async function loadTransactions(request: Runner, householdId: string, where: string, top: number, inputs: (r: mssql.Request) => mssql.Request = (r) => r) {
+export async function loadTransactions(
+  request: Runner,
+  householdId: string,
+  where: string,
+  top: number,
+  inputs: (r: mssql.Request) => mssql.Request = (r) => r,
+  skip = 0,
+) {
   const rows = (
-    await inputs(request().input("h", GUID, householdId).input("top", mssql.Int, top)).query(
+    await inputs(request().input("h", GUID, householdId).input("top", mssql.Int, top).input("skip", mssql.Int, skip)).query(
       `${transactionSelect} WHERE t.household_id = @h ${where}
-       ORDER BY t.posted_on DESC, t.created_at DESC, t.id DESC OFFSET 0 ROWS FETCH NEXT @top ROWS ONLY`,
+       ORDER BY t.posted_on DESC, t.created_at DESC, t.id DESC OFFSET @skip ROWS FETCH NEXT @top ROWS ONLY`,
     )
   ).recordset as TransactionRow[];
   const splits = new Map<string, Split[]>();
@@ -460,6 +561,26 @@ export function createMoney(pool: mssql.ConnectionPool): Money {
         ? "AND t.category_id IS NULL AND NOT EXISTS (SELECT 1 FROM money_split s WHERE s.transaction_id = t.id)"
         : "";
       return loadTransactions(onPool, householdId, where, limit);
+    },
+
+    async searchTransactions(householdId, search) {
+      const limit = search.limit ?? 50;
+      const offset = search.offset ?? 0;
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TRANSACTIONS) {
+        throw new MoneyError("invalid", `The limit must be a whole number from 1 to ${MAX_TRANSACTIONS}.`);
+      }
+      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET) throw new MoneyError("invalid", `The offset must be a whole number from 0 to ${MAX_OFFSET}.`);
+      const { where, inputs } = searchWhere(search);
+      const totals = (
+        await inputs(onPool().input("h", GUID, householdId)).query(
+          `SELECT COUNT(*) AS count, COALESCE(SUM(t.amount_cents), 0) AS sumCents FROM money_transaction t WHERE t.household_id = @h ${where}`,
+        )
+      ).recordset[0] as { count: number; sumCents: string | number };
+      return {
+        transactions: await loadTransactions(onPool, householdId, where, limit, inputs, offset),
+        count: Number(totals.count),
+        sumCents: Number(totals.sumCents),
+      };
     },
 
     async setCategory(householdId, transactionId, categoryId) {

@@ -56,6 +56,7 @@ describe.skipIf(!testServer)("add_receipt", () => {
       shopping: unused,
       cooking: unused,
       fetchPage: unused,
+      money: unused,
       receipts: async () => ({ receipts: createReceipts(pool), householdId: await member() }),
     };
     const handlers = createMcpHandlers(kitchen, { tenantId: () => TENANT_ID, now: () => new Date("2026-11-27T15:00:00Z") });

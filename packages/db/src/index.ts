@@ -91,6 +91,8 @@ export {
   type SplitInput,
   type Transaction,
   type TransactionFilter,
+  type TransactionSearch,
+  type TransactionSearchResult,
 } from "./money.js";
 export { createBudgets, type BudgetLine, type Budgets, type MonthBudget } from "./budgets.js";
 export { createReceiptReminders, type ReceiptReminders } from "./receiptReminders.js";

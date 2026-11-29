@@ -60,6 +60,7 @@ function fakeReads(overrides: { recipes?: Partial<RecipeStore>; plan?: Partial<M
     cooking: async () => Promise.reject(new Error("not in these tests")),
     receipts: async () => Promise.reject(new Error("not in these tests")),
     fetchPage: async () => Promise.reject(new Error("not in these tests")),
+    money: async () => Promise.reject(new Error("not in these tests")),
   };
   return { reads, recipes, plan, pantry, lists };
 }
@@ -239,10 +240,18 @@ describe.each([
     const { tools } = await client.listTools();
 
     const names = (readOnly: boolean) => tools.filter((t) => t.annotations?.readOnlyHint === readOnly).map((t) => t.name).sort();
-    expect(names(true)).toEqual(["check_pantry", "get_meal_plan", "get_recipes", "get_shopping_list"]);
-    expect(names(false)).toEqual(["add_receipt", "build_shopping_list", "mark_cooked", "plan_meals", "save_recipe"]);
-    // Only cooking takes something away (pantry stock).
-    expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort()).toEqual(["add_receipt", "mark_cooked"]);
+    expect(names(true)).toEqual([
+      "check_pantry",
+      "get_meal_plan",
+      "get_receipts_to_split",
+      "get_recipes",
+      "get_shopping_list",
+      "get_spending_by_category",
+      "search_transactions",
+    ]);
+    expect(names(false)).toEqual(["add_receipt", "build_shopping_list", "mark_cooked", "plan_meals", "save_recipe", "split_transaction"]);
+    // Cooking takes pantry stock, a receipt overwrites staples' prices, and a confirmed split replaces a charge's categories.
+    expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort()).toEqual(["add_receipt", "mark_cooked", "split_transaction"]);
   });
 
   it("get_recipes lists the household's recipes", async () => {
