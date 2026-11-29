@@ -12,6 +12,10 @@ import type {
   MoneyTransactionsResponse,
   NewMoneyCategory,
   NewMoneyRule,
+  ReceiptSplitProposal,
+  ReceiptSplitRequest,
+  WaitingReceipt,
+  WaitingReceiptsResponse,
 } from "@kitchen/shared";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -30,6 +34,12 @@ export interface MoneyApi {
   removeRule(ruleId: string): Promise<void>;
   reorderRules(ruleIds: string[]): Promise<MoneyRule[]>;
   applyRules(): Promise<MoneyRulesApplied>;
+  /** Saved receipts not yet split onto a charge, each with the charges it matches (card $4). */
+  waitingReceipts(): Promise<WaitingReceipt[]>;
+  /** The split a receipt gives a charge, with the person's line choices. Changes nothing. */
+  proposeReceiptSplit(receiptId: string, request: ReceiptSplitRequest): Promise<ReceiptSplitProposal>;
+  /** Saves that split on the charge, once the person confirmed it. */
+  confirmReceiptSplit(receiptId: string, request: ReceiptSplitRequest): Promise<MoneyTransaction>;
 }
 
 /** A request the API refused or couldn't answer. `message` is fit to show the person. */
@@ -81,5 +91,10 @@ export function createMoneyApi(apiUrl: string, getToken: () => Promise<string>, 
       return (await json<MoneyRulesResponse>("PUT", "/rule-order", { ruleIds })).rules;
     },
     applyRules: () => json("POST", "/apply-rules"),
+    async waitingReceipts() {
+      return (await json<WaitingReceiptsResponse>("GET", "/receipt-splits")).receipts;
+    },
+    proposeReceiptSplit: (receiptId, request) => json("POST", `/receipt-splits/${encodeURIComponent(receiptId)}/proposal`, request),
+    confirmReceiptSplit: (receiptId, request) => json("POST", `/receipt-splits/${encodeURIComponent(receiptId)}/confirm`, request),
   };
 }

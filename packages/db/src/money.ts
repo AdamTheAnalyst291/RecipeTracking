@@ -205,86 +205,126 @@ const ruleSelect = `
 
 const toRule = (row: Rule): Rule => ({ ...row, id: id(row.id), categoryId: id(row.categoryId) });
 
-type Runner = () => mssql.Request;
+/** Makes a request; inside a database transaction, one that is part of it. */
+export type Runner = () => mssql.Request;
+
+export async function inDatabaseTransaction<T>(pool: mssql.ConnectionPool, work: (request: Runner) => Promise<T>): Promise<T> {
+  const tx = new mssql.Transaction(pool);
+  await tx.begin();
+  try {
+    const result = await work(() => new mssql.Request(tx));
+    await tx.commit();
+    return result;
+  } catch (e) {
+    await tx.rollback().catch(() => undefined);
+    throw e;
+  }
+}
+
+export async function loadTransactions(request: Runner, householdId: string, where: string, top: number, inputs: (r: mssql.Request) => mssql.Request = (r) => r) {
+  const rows = (
+    await inputs(request().input("h", GUID, householdId).input("top", mssql.Int, top)).query(
+      `${transactionSelect} WHERE t.household_id = @h ${where}
+       ORDER BY t.posted_on DESC, t.created_at DESC, t.id DESC OFFSET 0 ROWS FETCH NEXT @top ROWS ONLY`,
+    )
+  ).recordset as TransactionRow[];
+  const splits = new Map<string, Split[]>();
+  if (rows.length > 0) {
+    const r = request().input("h", GUID, householdId);
+    rows.forEach((row, i) => r.input(`t${i}`, GUID, row.id));
+    const found = await r.query(
+      `SELECT s.transaction_id AS transactionId, s.category_id AS categoryId, c.name AS category, s.amount_cents AS amountCents
+       FROM money_split s JOIN money_category c ON c.id = s.category_id
+       WHERE s.household_id = @h AND s.transaction_id IN (${rows.map((_, i) => `@t${i}`).join(", ")})
+       ORDER BY s.position`,
+    );
+    for (const s of found.recordset as { transactionId: string; categoryId: string; category: string; amountCents: string }[]) {
+      const list = splits.get(id(s.transactionId)) ?? [];
+      list.push({ categoryId: id(s.categoryId), category: s.category, amountCents: Number(s.amountCents) });
+      splits.set(id(s.transactionId), list);
+    }
+  }
+  return rows.map(
+    (row): Transaction => ({
+      id: id(row.id),
+      accountId: id(row.accountId),
+      account: row.account,
+      date: row.date,
+      amountCents: Number(row.amountCents),
+      payee: row.payee,
+      description: row.description,
+      plaidTransactionId: row.plaidTransactionId,
+      categoryId: row.categoryId === null ? null : id(row.categoryId),
+      category: row.category,
+      categorySource: row.categorySource,
+      splits: splits.get(id(row.id)) ?? [],
+    }),
+  );
+}
+
+export async function oneTransaction(request: Runner, householdId: string, transactionId: string): Promise<Transaction> {
+  const [tx] = await loadTransactions(request, householdId, "AND t.id = @t", 1, (r) => r.input("t", GUID, transactionId));
+  if (!tx) throw new MoneyError("not-found", "There's no such transaction.");
+  return tx;
+}
+
+export async function checkCategory(request: Runner, householdId: string, categoryId: string): Promise<void> {
+  const r = await request().input("h", GUID, householdId).input("c", GUID, categoryId).query("SELECT 1 AS ok FROM money_category WHERE id = @c AND household_id = @h");
+  if (r.recordset.length === 0) throw new MoneyError("not-found", "There's no such category.");
+}
+
+/** Locks the transaction row for the rest of the database transaction; not-found when it isn't the household's. */
+export async function lockTransaction(request: Runner, householdId: string, transactionId: string): Promise<{ amountCents: number }> {
+  const r = await request()
+    .input("h", GUID, householdId)
+    .input("t", GUID, transactionId)
+    .query("SELECT amount_cents AS amountCents FROM money_transaction WITH (UPDLOCK, ROWLOCK) WHERE id = @t AND household_id = @h");
+  const row = r.recordset[0] as { amountCents: string } | undefined;
+  if (!row) throw new MoneyError("not-found", "There's no such transaction.");
+  return { amountCents: Number(row.amountCents) };
+}
+
+/**
+ * Replaces a locked transaction's splits, inside the caller's database transaction. The one
+ * place splits are written, so the "splits add up" rule (checkSplits) is always applied.
+ */
+export async function writeSplits(request: Runner, householdId: string, transactionId: string, amountCents: number, splits: readonly SplitInput[]): Promise<void> {
+  checkSplits(amountCents, splits);
+  for (const split of splits) await checkCategory(request, householdId, split.categoryId);
+  await request().input("h", GUID, householdId).input("t", GUID, transactionId).query("DELETE money_split WHERE transaction_id = @t AND household_id = @h");
+  for (const [i, split] of splits.entries()) {
+    await request()
+      .input("h", GUID, householdId)
+      .input("t", GUID, transactionId)
+      .input("c", GUID, split.categoryId)
+      .input("p", mssql.Int, i + 1)
+      .input("a", mssql.BigInt, split.amountCents)
+      .query("INSERT money_split (transaction_id, household_id, category_id, position, amount_cents) VALUES (@t, @h, @c, @p, @a)");
+  }
+  // A split transaction has no single category. Un-splitting leaves it uncategorized.
+  await request()
+    .input("h", GUID, householdId)
+    .input("t", GUID, transactionId)
+    .query("UPDATE money_transaction SET category_id = NULL, category_source = NULL, updated_at = SYSUTCDATETIME() WHERE id = @t AND household_id = @h");
+}
+
+/** Sets a locked transaction's one category by hand (or clears it), replacing any splits, inside the caller's database transaction. */
+export async function writeCategory(request: Runner, householdId: string, transactionId: string, categoryId: string | null): Promise<void> {
+  if (categoryId !== null) await checkCategory(request, householdId, categoryId);
+  await request().input("h", GUID, householdId).input("t", GUID, transactionId).query("DELETE money_split WHERE transaction_id = @t AND household_id = @h");
+  await request()
+    .input("h", GUID, householdId)
+    .input("t", GUID, transactionId)
+    .input("c", GUID, categoryId)
+    .query(
+      `UPDATE money_transaction SET category_id = @c, category_source = CASE WHEN @c IS NULL THEN NULL ELSE 'manual' END, updated_at = SYSUTCDATETIME()
+       WHERE id = @t AND household_id = @h`,
+    );
+}
 
 export function createMoney(pool: mssql.ConnectionPool): Money {
   const onPool: Runner = () => pool.request();
-
-  async function inTransaction<T>(work: (request: Runner) => Promise<T>): Promise<T> {
-    const tx = new mssql.Transaction(pool);
-    await tx.begin();
-    try {
-      const result = await work(() => new mssql.Request(tx));
-      await tx.commit();
-      return result;
-    } catch (e) {
-      await tx.rollback().catch(() => undefined);
-      throw e;
-    }
-  }
-
-  async function loadTransactions(request: Runner, householdId: string, where: string, top: number, inputs: (r: mssql.Request) => mssql.Request = (r) => r) {
-    const rows = (
-      await inputs(request().input("h", GUID, householdId).input("top", mssql.Int, top)).query(
-        `${transactionSelect} WHERE t.household_id = @h ${where}
-         ORDER BY t.posted_on DESC, t.created_at DESC, t.id DESC OFFSET 0 ROWS FETCH NEXT @top ROWS ONLY`,
-      )
-    ).recordset as TransactionRow[];
-    const splits = new Map<string, Split[]>();
-    if (rows.length > 0) {
-      const r = request().input("h", GUID, householdId);
-      rows.forEach((row, i) => r.input(`t${i}`, GUID, row.id));
-      const found = await r.query(
-        `SELECT s.transaction_id AS transactionId, s.category_id AS categoryId, c.name AS category, s.amount_cents AS amountCents
-         FROM money_split s JOIN money_category c ON c.id = s.category_id
-         WHERE s.household_id = @h AND s.transaction_id IN (${rows.map((_, i) => `@t${i}`).join(", ")})
-         ORDER BY s.position`,
-      );
-      for (const s of found.recordset as { transactionId: string; categoryId: string; category: string; amountCents: string }[]) {
-        const list = splits.get(id(s.transactionId)) ?? [];
-        list.push({ categoryId: id(s.categoryId), category: s.category, amountCents: Number(s.amountCents) });
-        splits.set(id(s.transactionId), list);
-      }
-    }
-    return rows.map(
-      (row): Transaction => ({
-        id: id(row.id),
-        accountId: id(row.accountId),
-        account: row.account,
-        date: row.date,
-        amountCents: Number(row.amountCents),
-        payee: row.payee,
-        description: row.description,
-        plaidTransactionId: row.plaidTransactionId,
-        categoryId: row.categoryId === null ? null : id(row.categoryId),
-        category: row.category,
-        categorySource: row.categorySource,
-        splits: splits.get(id(row.id)) ?? [],
-      }),
-    );
-  }
-
-  async function oneTransaction(request: Runner, householdId: string, transactionId: string): Promise<Transaction> {
-    const [tx] = await loadTransactions(request, householdId, "AND t.id = @t", 1, (r) => r.input("t", GUID, transactionId));
-    if (!tx) throw new MoneyError("not-found", "There's no such transaction.");
-    return tx;
-  }
-
-  async function checkCategory(request: Runner, householdId: string, categoryId: string): Promise<void> {
-    const r = await request().input("h", GUID, householdId).input("c", GUID, categoryId).query("SELECT 1 AS ok FROM money_category WHERE id = @c AND household_id = @h");
-    if (r.recordset.length === 0) throw new MoneyError("not-found", "There's no such category.");
-  }
-
-  /** Locks the transaction row for the rest of the database transaction; not-found when it isn't the household's. */
-  async function lockTransaction(request: Runner, householdId: string, transactionId: string): Promise<{ amountCents: number }> {
-    const r = await request()
-      .input("h", GUID, householdId)
-      .input("t", GUID, transactionId)
-      .query("SELECT amount_cents AS amountCents FROM money_transaction WITH (UPDLOCK, ROWLOCK) WHERE id = @t AND household_id = @h");
-    const row = r.recordset[0] as { amountCents: string } | undefined;
-    if (!row) throw new MoneyError("not-found", "There's no such transaction.");
-    return { amountCents: Number(row.amountCents) };
-  }
+  const inTransaction = <T>(work: (request: Runner) => Promise<T>) => inDatabaseTransaction(pool, work);
 
   async function loadRules(request: Runner, householdId: string): Promise<Rule[]> {
     const r = await request().input("h", GUID, householdId).query(`${ruleSelect} WHERE r.household_id = @h ORDER BY r.position`);
@@ -425,16 +465,7 @@ export function createMoney(pool: mssql.ConnectionPool): Money {
     async setCategory(householdId, transactionId, categoryId) {
       return inTransaction(async (request) => {
         await lockTransaction(request, householdId, transactionId);
-        if (categoryId !== null) await checkCategory(request, householdId, categoryId);
-        await request().input("h", GUID, householdId).input("t", GUID, transactionId).query("DELETE money_split WHERE transaction_id = @t AND household_id = @h");
-        await request()
-          .input("h", GUID, householdId)
-          .input("t", GUID, transactionId)
-          .input("c", GUID, categoryId)
-          .query(
-            `UPDATE money_transaction SET category_id = @c, category_source = CASE WHEN @c IS NULL THEN NULL ELSE 'manual' END, updated_at = SYSUTCDATETIME()
-             WHERE id = @t AND household_id = @h`,
-          );
+        await writeCategory(request, householdId, transactionId, categoryId);
         return oneTransaction(request, householdId, transactionId);
       });
     },
@@ -442,23 +473,7 @@ export function createMoney(pool: mssql.ConnectionPool): Money {
     async setSplits(householdId, transactionId, splits) {
       return inTransaction(async (request) => {
         const { amountCents } = await lockTransaction(request, householdId, transactionId);
-        checkSplits(amountCents, splits);
-        for (const split of splits) await checkCategory(request, householdId, split.categoryId);
-        await request().input("h", GUID, householdId).input("t", GUID, transactionId).query("DELETE money_split WHERE transaction_id = @t AND household_id = @h");
-        for (const [i, split] of splits.entries()) {
-          await request()
-            .input("h", GUID, householdId)
-            .input("t", GUID, transactionId)
-            .input("c", GUID, split.categoryId)
-            .input("p", mssql.Int, i + 1)
-            .input("a", mssql.BigInt, split.amountCents)
-            .query("INSERT money_split (transaction_id, household_id, category_id, position, amount_cents) VALUES (@t, @h, @c, @p, @a)");
-        }
-        // A split transaction has no single category. Un-splitting leaves it uncategorized.
-        await request()
-          .input("h", GUID, householdId)
-          .input("t", GUID, transactionId)
-          .query("UPDATE money_transaction SET category_id = NULL, category_source = NULL, updated_at = SYSUTCDATETIME() WHERE id = @t AND household_id = @h");
+        await writeSplits(request, householdId, transactionId, amountCents, splits);
         return oneTransaction(request, householdId, transactionId);
       });
     },

@@ -1,10 +1,11 @@
-import { connectEntra, createBanks, createBudgets, createCooking, createMealPlan, createMoney, createPantry, createReceiptReminders, createReceipts, createShoppingLists, resolveHousehold, type Pantry } from "@kitchen/db";
+import { connectEntra, createBanks, createBudgets, createCooking, createMealPlan, createMoney, createPantry, createReceiptReminders, createReceiptSplits, createReceipts, createShoppingLists, resolveHousehold, type Pantry } from "@kitchen/db";
 import type { BankAccess } from "./functions/banks.js";
 import type { CookingAccess } from "./functions/cooking.js";
 import type { MealPlanAccess } from "./functions/mealPlan.js";
 import type { ReceiptAccess } from "./mcp/receiptTool.js";
 import type { BudgetAccess } from "./functions/budgets.js";
 import type { MoneyAccess } from "./functions/money.js";
+import type { ReceiptSplitAccess } from "./functions/receiptSplits.js";
 import type { PantryAccess } from "./functions/pantry.js";
 import type { ShoppingListAccess } from "./functions/shoppingList.js";
 import { createSqlRecipeStore, type RecipeStore } from "./recipes/store.js";
@@ -86,6 +87,13 @@ export const moneyAccess: MoneyAccess = async (user) => {
   const db = await getPool();
   const householdId = await resolveHousehold(db, { objectId: user.objectId, displayName: user.name });
   return { money: createMoney(db), householdId };
+};
+
+/** Receipt-matched splits (card $4) for the signed-in member's household, against the real database. */
+export const receiptSplitAccess: ReceiptSplitAccess = async (user) => {
+  const db = await getPool();
+  const householdId = await resolveHousehold(db, { objectId: user.objectId, displayName: user.name });
+  return { receiptSplits: createReceiptSplits(db), householdId };
 };
 
 /** Monthly category budgets and spend vs budget for the signed-in member's household, against the real database. */

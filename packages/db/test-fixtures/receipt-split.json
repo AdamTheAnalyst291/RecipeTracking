@@ -1,0 +1,25 @@
+{
+  "_note": "Made up for the receipt-split tests (card $4); the repo is public. One mixed store trip, and bank charges in Plaid's shape (dollars, positive is money out): the right one posted the day after, and near misses.",
+  "receipt": {
+    "store": "Target",
+    "date": "2026-11-21",
+    "totalCents": 5247,
+    "items": [
+      { "name": "WHOLE MILK GAL", "item": "Whole milk", "priceCents": 429 },
+      { "name": "BANANAS", "item": "Bananas", "priceCents": 168 },
+      { "name": "GG PASTA 16OZ", "priceCents": 129 },
+      { "name": "PAPER TOWELS 6PK", "priceCents": 1899 },
+      { "name": "DISH SOAP", "priceCents": 549 },
+      { "name": "CIRCLE OFFER", "priceCents": -100 },
+      { "name": "FROZEN PIZZA", "item": "Frozen pizza", "priceCents": 1799 },
+      { "name": "SALES TAX", "priceCents": 374 }
+    ]
+  },
+  "accounts": [{ "account_id": "acc-card-0001", "name": "Rewards Card", "mask": "1111" }],
+  "transactions": [
+    { "transaction_id": "tx-target", "account_id": "acc-card-0001", "date": "2026-11-22", "amount": 52.47, "name": "TARGET T-1234 ANYTOWN", "merchant_name": "Target", "original_description": "TARGET T-1234 ANYTOWN", "pending": false },
+    { "transaction_id": "tx-target-later", "account_id": "acc-card-0001", "date": "2026-12-01", "amount": 52.47, "name": "TARGET T-1234 ANYTOWN", "merchant_name": "Target", "original_description": "TARGET T-1234 ANYTOWN", "pending": false },
+    { "transaction_id": "tx-target-other-total", "account_id": "acc-card-0001", "date": "2026-11-21", "amount": 52.48, "name": "TARGET T-1234 ANYTOWN", "merchant_name": "Target", "original_description": "TARGET T-1234 ANYTOWN", "pending": false },
+    { "transaction_id": "tx-other-store", "account_id": "acc-card-0001", "date": "2026-11-21", "amount": 52.47, "name": "SAMPLE GROCER #12", "merchant_name": "Sample Grocer", "original_description": "SAMPLE GROCER #12", "pending": false }
+  ]
+}
