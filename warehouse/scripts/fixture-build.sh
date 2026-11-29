@@ -2,7 +2,8 @@
 # Runs `dbt build` for real against a throwaway SQL Server (card W1). It makes a scratch
 # database, applies the app's migrations, loads warehouse/fixtures/fixture-data.sql, and
 # builds as a login that has only the grants in packages/db/sql/warehouse-builder.sql, which
-# proves they are enough. Then it breaks one row and checks that the tests catch it.
+# proves they are enough. It builds a second time, as each night rebuilds what the last one
+# left. Then it breaks one row and checks that the tests catch it.
 #
 #   SQLCMD='sqlcmd -C -S localhost,1433 -U sa -P ...' SQL_SERVER=localhost SQL_PORT=1433 \
 #     bash warehouse/scripts/fixture-build.sh
@@ -69,12 +70,27 @@ echo "dbt build as $builder"
 run_dbt build || fail "dbt build failed against the fixtures"
 ok "dbt build passes against the fixtures"
 
+echo "dbt build again, over the first one"
+run_dbt build > /dev/null || fail "dbt build failed over an earlier build"
+ok "dbt build passes over an earlier build"
+
+# A fixture test whose model is renamed or gone is silently disabled, so check they ran.
+listed=$(run_dbt ls --resource-type test --select "assert_fixture_*" --quiet | grep -c assert_fixture_)
+written=$(find "$warehouse/tests" -name 'assert_fixture_*.sql' | wc -l)
+[ "$listed" -eq "$written" ] || fail "expected $written fixture tests, dbt knows $listed"
+ok "all $written fixture tests are enabled"
+
+marts=$(q "$db" "SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = 'marts' AND t.name LIKE 'mart[_]%'")
+mart_models=$(find "$warehouse/models/marts" -name 'mart_*.sql' | wc -l)
+[ "$marts" -eq "$mart_models" ] || fail "expected $mart_models mart tables in marts, found $marts"
+ok "all $mart_models marts are tables"
+
 views=$(q "$db" "SELECT COUNT(*) FROM sys.views v JOIN sys.schemas s ON s.schema_id = v.schema_id WHERE s.name = 'marts' AND v.name LIKE 'stg[_]%'")
 models=$(find "$warehouse/models/staging" -name 'stg_*.sql' | wc -l)
 [ "$views" -eq "$models" ] || fail "expected $models staging views in marts, found $views"
 ok "all $models staging views are in marts"
 
-outside=$(q "$db" "SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name <> 'marts' AND o.is_ms_shipped = 0 AND o.type IN ('U', 'V') AND o.name LIKE '%stg[_]%'")
+outside=$(q "$db" "SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name <> 'marts' AND o.is_ms_shipped = 0 AND o.type IN ('U', 'V') AND (o.name LIKE '%stg[_]%' OR o.name LIKE '%int[_]%' OR o.name LIKE '%mart[_]%')")
 [ "$outside" -eq 0 ] || fail "dbt built $outside objects outside marts"
 ok "nothing was built outside marts"
 

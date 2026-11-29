@@ -7,6 +7,7 @@ require-dbt-version: [">=1.12.0", "<1.13.0"]
 
 model-paths: [models]
 macro-paths: [macros]
+seed-paths: [seeds]
 test-paths: [tests]
 clean-targets: [target, logs]
 
@@ -19,3 +20,23 @@ models:
     # warehouse identity owns marts and can create nothing anywhere else.
     staging:
       +materialized: view
+    intermediate:
+      +materialized: view
+    # Tables, so a reader with rights on marts alone (the MCP, card W3) can read them. Rowstore:
+    # a household's data is far too small for columnstore.
+    marts:
+      +materialized: table
+      +as_columnstore: false
+
+seeds:
+  kitchen:
+    food_unit_conversions:
+      +column_types:
+        food_name: nvarchar(200)
+        from_unit: nvarchar(20)
+        to_unit: nvarchar(20)
+        factor: decimal(18, 8)
+    store_aliases:
+      +column_types:
+        alias: nvarchar(100)
+        store_name: nvarchar(100)

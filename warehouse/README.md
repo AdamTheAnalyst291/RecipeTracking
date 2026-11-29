@@ -4,10 +4,32 @@ dbt builds the `marts` schema inside the kitchen app's own Azure SQL database, f
 
 - `models/staging/_sources.yml`: the app's tables in `dbo`, including the daily `pantry_snapshot` (card K4).
 - `models/staging/stg_*.sql`: one view per source table, with renamed columns and money also in dollars. The marts in cards W2a and W2b build on these.
+- `models/intermediate/`: views for the working steps: units in base units, typical food conversions, the prices seen for each food, one price per food and day, and each ingredient line's cost.
+- `models/marts/`: tables. `mart_recipe_cost`, `mart_price_history`, `mart_pantry_daily` and `mart_pantry_unaccounted_use` (card W2a). Every column is described.
+- `seeds/`: two CSVs edited by hand. `food_unit_conversions.csv` (a cup of flour in grams) and `store_aliases.csv` (other spellings of a store). Each nightly build reloads them.
 - `models/staging/_staging.yml` and `tests/`: the dbt tests. They gate every build.
 - `macros/generate_schema_name.sql`: everything builds in `marts`, whatever schema a model names.
 - `profiles.yml`: two targets. `fixture` is a throwaway SQL Server with a SQL login. `azure` signs in with the Azure CLI's session.
 - `requirements.txt`: dbt-core and dbt-sqlserver, pinned with hashes. To change a version, edit `requirements.in` and recompile it as its header says. Dependabot bumps it monthly.
+
+## Recipe cost
+
+Recipe cost is calculated only in `mart_recipe_cost` (ADR-28). Anything that shows a cost reads it from there, with its `cost_status` and `price_date`.
+
+- A food's price is its latest day with a price, for each kind of unit: receipt lines with a package size, and pantry prices that don't only repeat them. Prices of 0, discount lines (so a couponed item costs its price before the coupon) and lines with no package size don't count.
+- An ingredient is priced in its own kind of unit when it can be, even if a price in another kind is newer (check `price_date`). Otherwise a typical conversion from the seed is used, and the recipe is flagged `estimated`. So is a recipe with an ingredient that has no amount.
+- If an ingredient with an amount has no usable price, the status is `missing` and there is no cost at all. If only the servings are unknown, it is `missing` too: the total shows, with no cost per serving. Nothing partial or guessed is shown.
+- A conversion applies only to a food whose name matches the seed's exactly (ignoring case). To cost "plain flour" by the cup, add a row.
+
+`tests/assert_fixture_*.sql` hold the hand-worked values for the fixtures. If a seed row they rest on changes, work them out again.
+
+## Unaccounted pantry use
+
+`mart_pantry_unaccounted_use` is **not** measured waste. The app records nothing thrown away, so it counts stock that went down between snapshots and that cooking doesn't explain. Treat it as an upper bound: eating outside recipes, stock corrections and missed snapshots land in it too. It undercounts on restock days. A "threw it out" action in the app would let real waste replace it.
+
+## One adapter override
+
+`macros/sqlserver__get_drop_sql.sql` replaces the adapter's drop, which reads a catalog view only `db_owner` may read. Table models fail for the warehouse builder without it. Check it when dbt-sqlserver is bumped.
 
 ## Who can do what
 
@@ -22,7 +44,7 @@ One consequence for W3: a reader with `SELECT` on `marts` alone can read the mar
 
 ## CI
 
-- **Pull request workflow, "dbt build against fixtures"**: runs `scripts/fixture-build.sh`. It applies the migrations to a throwaway SQL Server and loads `fixtures/fixture-data.sql`. Then it runs `dbt build` as a login that has only the warehouse builder grants. Last, it breaks one row to prove the tests catch it.
+- **Pull request workflow, "dbt build against fixtures"**: runs `scripts/fixture-build.sh`. It applies the migrations to a throwaway SQL Server and loads `fixtures/fixture-data.sql`. Then it runs `dbt build` twice as a login that has only the warehouse builder grants. Last, it breaks one row to prove the tests catch it.
 - **Warehouse nightly** (`.github/workflows/warehouse-nightly.yml`): at 08:40 UTC it runs `dbt build --target azure` against Dev. When a build fails it sends a phone alert through ntfy (`scripts/alert.sh`). The alert goes to the topic in the vault's `ntfy-topic` secret, the same one the bank sync uses. On pull requests, and from **Run workflow** with *dry run* ticked, it does a dry run instead: it installs dbt, parses the project for the Azure target, lists what would build and shows the alert, but signs in to nothing.
 
 Setup steps for Adam are in `infra/README.md`, under "Warehouse".

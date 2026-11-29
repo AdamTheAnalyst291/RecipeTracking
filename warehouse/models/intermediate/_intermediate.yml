@@ -1,0 +1,132 @@
+version: 2
+
+# Working steps between staging and the marts (card W2a): views. Recipe cost is read from
+# mart_recipe_cost, never recomputed from these.
+
+models:
+  - name: int_unit_to_base
+    description: Every unit as a number of its kind's base unit (g, ml or ea).
+    columns:
+      - name: unit_id
+        description: The unit.
+        data_tests: [unique, not_null]
+      - name: unit_abbreviation
+        description: The unit's abbreviation.
+      - name: unit_kind
+        description: What the unit measures (mass, volume or count).
+      - name: base_unit
+        description: Its kind's base unit.
+      - name: base_factor
+        description: One of this unit is base_factor of base_unit.
+        data_tests: [not_null]
+
+  - name: int_food_unit_conversions
+    description: >
+      A food's typical conversions between kinds of unit, from seeds/food_unit_conversions, in
+      both directions.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [food_id, from_kind, to_kind]
+    columns:
+      - name: household_id
+        description: The food's household.
+      - name: food_id
+        description: The food the conversion is for.
+        data_tests: [not_null]
+      - name: from_kind
+        description: The kind of unit converted from.
+      - name: to_kind
+        description: The kind of unit converted to.
+      - name: base_factor
+        description: One base unit of from_kind is base_factor base units of to_kind.
+        data_tests: [not_null]
+
+  - name: int_food_price_observations
+    description: Every price seen for a food, from receipts and the pantry, without repeats.
+    columns:
+      - name: household_id
+        description: The household that saw the price.
+      - name: food_id
+        description: The food priced.
+        data_tests: [not_null]
+      - name: price_date
+        description: The receipt's date, or the date the pantry price was set for.
+      - name: price_source
+        description: receipt or pantry.
+      - name: product_id
+        description: The product priced; empty for a receipt line that matched only a food.
+      - name: receipt_id
+        description: The receipt; empty for pantry prices.
+      - name: receipt_line_no
+        description: The line on the receipt; empty for pantry prices.
+      - name: store_name
+        description: The receipt's store after the aliases; empty for pantry prices.
+      - name: unit_kind
+        description: What the amount measures.
+      - name: base_unit
+        description: The unit base_quantity is in.
+      - name: price_cents
+        description: Cents paid for base_quantity.
+      - name: base_quantity
+        description: How much was bought for price_cents, in base_unit.
+      - name: cents_per_base_unit
+        description: price_cents over base_quantity.
+        data_tests: [not_null]
+
+  - name: int_food_daily_prices
+    description: One price per food, kind of unit and day that has a price.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [food_id, unit_kind, price_date]
+    columns:
+      - name: household_id
+        description: The food's household.
+      - name: food_id
+        description: The food priced.
+        data_tests: [not_null]
+      - name: unit_kind
+        description: What the price is per (mass, volume or count).
+      - name: base_unit
+        description: The unit the price is per (g, ml or ea).
+      - name: price_date
+        description: The day.
+        data_tests: [not_null]
+      - name: price_source
+        description: receipt, pantry, or mixed when the day had both.
+      - name: observation_count
+        description: How many prices went into this one.
+      - name: cents_per_base_unit
+        description: All cents paid that day over all that was bought.
+        data_tests: [not_null]
+
+  - name: int_recipe_ingredient_costs
+    description: Each recipe ingredient line at the food's latest price, for the recipe's own amounts.
+    columns:
+      - name: recipe_ingredient_id
+        description: The ingredient line.
+        data_tests: [unique, not_null]
+      - name: recipe_id
+        description: The recipe.
+        data_tests: [not_null]
+      - name: household_id
+        description: The recipe's household.
+      - name: position
+        description: The line's place in the recipe.
+      - name: food_id
+        description: The food on the line.
+      - name: food_name
+        description: The food's name.
+      - name: line_status
+        description: priced, estimated (through a typical conversion), no_price or unmeasured.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [priced, estimated, no_price, unmeasured]
+      - name: cost_cents
+        description: What the line costs in cents; empty for no_price and unmeasured.
+      - name: price_date
+        description: The date of the price used; empty with cost_cents.
+      - name: price_source
+        description: receipt or pantry; empty with cost_cents.

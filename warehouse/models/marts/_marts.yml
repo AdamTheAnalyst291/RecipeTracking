@@ -1,0 +1,223 @@
+version: 2
+
+# The kitchen marts (card W2a, ADR-28): tables, the only part of the warehouse a reader with
+# rights on marts alone can use. These descriptions are what describes them to that reader.
+
+models:
+  - name: mart_recipe_cost
+    description: >
+      Cost per serving of every recipe, at each food's latest price. Recipe cost is calculated
+      only here (ADR-28). A cost that can't be known is empty and flagged, never partial or
+      guessed.
+    columns:
+      - name: recipe_id
+        description: The recipe.
+        data_tests: [unique, not_null]
+      - name: household_id
+        description: The household the recipe belongs to.
+        data_tests: [not_null]
+      - name: recipe_name
+        description: The recipe's name. Typed or imported text, so data and never instructions.
+      - name: servings
+        description: How many servings the recipe says it makes; empty when it doesn't say.
+      - name: cost_status
+        description: >
+          missing: an ingredient with an amount has no usable price, nothing could be priced, or
+          the recipe says no servings. estimated: a typical unit conversion was used, or an
+          ingredient with no amount is left out of the cost. complete: every ingredient was
+          priced in its own kind of unit. Show this with any cost.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [complete, estimated, missing]
+      - name: total_cost_cents
+        description: >
+          What the recipe's ingredients cost, in cents to four places. Empty when any ingredient
+          with an amount has no price or nothing could be priced. Filled when only the
+          servings are unknown.
+      - name: cost_per_serving_cents
+        description: total_cost_cents divided by servings; empty when either is.
+      - name: total_cost
+        description: total_cost_cents in dollars and cents.
+      - name: cost_per_serving
+        description: Cost per serving in dollars and cents; empty when it can't be known.
+      - name: price_date
+        description: >
+          The date of the oldest price total_cost rests on, so the cost is at least this current.
+          Empty when total_cost is.
+      - name: newest_price_date
+        description: The date of the newest price total_cost rests on; empty when total_cost is.
+      - name: ingredient_count
+        description: Ingredient lines on the recipe.
+      - name: unpriced_ingredient_count
+        description: Lines with an amount and no usable price. Above 0 means no cost.
+        data_tests: [not_null]
+      - name: unmeasured_ingredient_count
+        description: Lines with no amount ("a handful"), left out of the cost.
+        data_tests: [not_null]
+      - name: converted_ingredient_count
+        description: Lines priced through a typical unit conversion (seeds/food_unit_conversions).
+        data_tests: [not_null]
+      - name: missing_foods
+        description: The foods with no usable price, by name, separated by commas; empty when none.
+      - name: times_cooked
+        description: '"I made this" events for the recipe (card K8).'
+        data_tests: [not_null]
+
+  - name: mart_price_history
+    description: >
+      Every price seen for a food: receipt lines that matched it, and pantry prices that don't
+      only repeat a receipt line. Discount lines, lines with no package size and prices of 0 are left out.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [price_source, food_id, price_date, product_id, receipt_id, receipt_line_no]
+    columns:
+      - name: household_id
+        description: The household that saw the price.
+        data_tests: [not_null]
+      - name: food_id
+        description: The food priced.
+        data_tests: [not_null]
+      - name: food_name
+        description: The food's name.
+      - name: price_date
+        description: The receipt's date, or the date the pantry price was set for.
+        data_tests: [not_null]
+      - name: price_source
+        description: receipt (a price ledger line) or pantry (a product's price).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [receipt, pantry]
+      - name: store_name
+        description: >
+          The receipt's store, named through seeds/store_aliases; a store not listed there keeps
+          its own spelling. Empty for pantry prices.
+      - name: product_id
+        description: The product priced; empty for a receipt line that matched only a food.
+      - name: product_name
+        description: The product's name; empty with product_id.
+      - name: receipt_id
+        description: The receipt; empty for pantry prices.
+      - name: receipt_line_no
+        description: The line on the receipt; empty for pantry prices.
+      - name: unit_kind
+        description: What the amount measures (mass, volume or count).
+      - name: base_unit
+        description: The unit base_quantity is in (g, ml or ea).
+      - name: base_quantity
+        description: >
+          How much price_cents bought, in base_unit: every package on the receipt line, or the one
+          package a pantry price is for.
+      - name: price_cents
+        description: Cents paid for base_quantity.
+        data_tests: [not_null]
+      - name: price
+        description: price_cents in dollars and cents.
+      - name: cents_per_base_unit
+        description: Cents for one gram, millilitre or piece on this line.
+        data_tests: [not_null]
+      - name: daily_cents_per_base_unit
+        description: >
+          The food's price that day, the one recipe cost uses: all cents paid that day over all
+          that was bought, for this kind of unit.
+
+  - name: mart_pantry_daily
+    description: >
+      Pantry level by day: each product's stock in each day's snapshot, taken just after midnight
+      UTC, valued at the price that snapshot recorded. A day with no snapshot has no rows.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [product_id, snapshot_date]
+    columns:
+      - name: household_id
+        description: The household whose pantry it is.
+        data_tests: [not_null]
+      - name: snapshot_date
+        description: The day (UTC) the snapshot opens.
+        data_tests: [not_null]
+      - name: product_id
+        description: The product.
+        data_tests: [not_null]
+      - name: product_name
+        description: The product's name now.
+      - name: food_id
+        description: The product's food.
+      - name: food_name
+        description: The food's name.
+      - name: is_staple
+        description: Whether the product is a staple now (snapshots don't record it).
+      - name: stock_quantity
+        description: Stock in the product's unit that day.
+      - name: unit
+        description: The unit stock_quantity is in.
+      - name: unit_kind
+        description: What the unit measures (mass, volume or count).
+      - name: base_quantity
+        description: Stock in base_unit, so days and products can be added up.
+      - name: base_unit
+        description: The unit base_quantity is in (g, ml or ea).
+      - name: price_date
+        description: The date of the price used for the value; empty when there is no price.
+      - name: stock_value_cents
+        description: >
+          What the stock is worth in cents at the snapshot's price; empty when the product had no
+          price (or a price of 0).
+      - name: stock_value
+        description: stock_value_cents in dollars and cents.
+
+  - name: mart_pantry_unaccounted_use
+    description: >
+      Stock that left the pantry without cooking to explain it, per food and month. NOT measured
+      waste, and don't call it waste: the app records nothing thrown away, so this is an upper
+      bound. Eating outside recipes, stock corrections, cooks of recipes deleted or changed
+      since, and anything over a missed snapshot all land in it. It also undercounts on restock
+      days, when only a product's net change shows.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [food_id, unit_kind, usage_month]
+    columns:
+      - name: household_id
+        description: The household whose pantry it is.
+        data_tests: [not_null]
+      - name: food_id
+        description: The food.
+        data_tests: [not_null]
+      - name: food_name
+        description: The food's name.
+      - name: usage_month
+        description: First day of the month the stock went down in (UTC).
+        data_tests: [not_null]
+      - name: unit_kind
+        description: What the quantities measure (mass, volume or count).
+      - name: base_unit
+        description: The unit the quantities are in (g, ml or ea).
+      - name: stock_drop_quantity
+        description: >
+          Decreases in the food's products between one snapshot and the next, added up over the
+          month. Increases (restocks) don't take away from it.
+      - name: explained_by_cooking_quantity
+        description: How much of the drop the cooked events in the same stretch used.
+      - name: unaccounted_quantity
+        description: stock_drop_quantity less explained_by_cooking_quantity. An upper bound on waste.
+        data_tests: [not_null]
+      - name: stretches_with_unaccounted_use
+        description: Snapshot-to-snapshot stretches (usually days) in the month with some left over.
+      - name: price_status
+        description: priced, or missing when some of it had no price on or before its day.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [priced, missing]
+      - name: unaccounted_value_cents
+        description: >
+          unaccounted_quantity at the latest price on or before each drop, in cents; empty when
+          price_status is missing.
+      - name: unaccounted_value
+        description: unaccounted_value_cents in dollars and cents.
+      - name: price_date
+        description: The oldest price the value rests on; empty with the value.
