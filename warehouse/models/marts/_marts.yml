@@ -1,7 +1,7 @@
 version: 2
 
-# The kitchen marts (card W2a, ADR-28): tables, the only part of the warehouse a reader with
-# rights on marts alone can use. These descriptions are what describes them to that reader.
+# The kitchen marts (card W2a) and money marts (card W2b, ADR-27), ADR-28: tables, the only
+# part of the warehouse a reader with rights on marts alone can use. These descriptions are what describes them to that reader.
 
 models:
   - name: mart_recipe_cost
@@ -221,3 +221,127 @@ models:
         description: unaccounted_value_cents in dollars and cents.
       - name: price_date
         description: The oldest price the value rests on; empty with the value.
+
+  - name: mart_monthly_spend_by_category
+    description: >
+      Spend per spending category and month, the same spend as the app's budget screen (ADR-27):
+      money out less refunds, counted on posted dates, a split in each part's category.
+      Uncategorized money counts nowhere, and not-spending categories (transfers, pay, other
+      income) are left out, so they are never spending or a refund. One row per category and
+      month with any such money, whichever way it nets; a category with nothing that month has
+      no row. (The app's screen also shows Groceries or a budgeted category at 0, and hides an
+      unbudgeted category whose month is money in; the numbers are the same.) Payees and
+      descriptions are not here.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [household_id, category_id, spend_month]
+    columns:
+      - name: household_id
+        description: The household whose money it is.
+        data_tests: [not_null]
+      - name: spend_month
+        description: First day of the month the money posted in.
+        data_tests: [not_null]
+      - name: category_id
+        description: The spending category.
+        data_tests: [not_null]
+      - name: category_name
+        description: The category's name now.
+      - name: money_out_cents
+        description: Money out in the category that month, in whole cents, as a positive number.
+        data_tests: [not_null]
+      - name: refund_cents
+        description: Money in under the category that month (refunds, returns), in whole cents.
+        data_tests: [not_null]
+      - name: spent_cents
+        description: >
+          Spend in whole cents: money_out_cents less refund_cents. Negative when refunds outweigh
+          spending. The same number the app's spend vs budget shows.
+        data_tests: [not_null]
+      - name: spent
+        description: spent_cents in dollars and cents.
+      - name: part_count
+        description: Transactions and split parts counted.
+        data_tests: [not_null]
+      - name: budget_cents
+        description: >
+          The category's budget in force that month, in whole cents: the latest one set on or
+          before the month, carried forward until changed. Empty when it has none or it was
+          cleared. There is no rollover.
+      - name: budget
+        description: budget_cents in dollars and cents.
+      - name: budget_from
+        description: First day of the month budget_cents was set from; empty with budget_cents.
+
+  - name: mart_grocery_spend_vs_plan_weekly
+    description: >
+      What the meal plan says a week's meals cost against what was spent on Groceries that week.
+      Weeks run Monday to Sunday, as the meal plan's week view does. One row per week with a
+      planned meal or any Groceries spend. A meal's cost is its recipe's cost per serving from
+      mart_recipe_cost times the servings planned; the plan's cost is shown only when every
+      meal that week has one. Groceries spend is counted as in mart_monthly_spend_by_category,
+      in the spending category named Groceries.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [household_id, week_start]
+    columns:
+      - name: household_id
+        description: The household.
+        data_tests: [not_null]
+      - name: week_start
+        description: The Monday the week starts on.
+        data_tests: [not_null]
+      - name: week_end
+        description: The Sunday the week ends on.
+      - name: planned_meal_count
+        description: Planned meals that week.
+        data_tests: [not_null]
+      - name: planned_servings
+        description: Servings planned across those meals.
+      - name: costed_meal_count
+        description: Planned meals whose recipe has a cost per serving.
+      - name: uncosted_meal_count
+        description: Planned meals whose recipe has no cost per serving (see mart_recipe_cost's cost_status).
+      - name: plan_cost_status
+        description: >
+          no_plan: nothing planned that week. missing: a planned meal has no cost, so there is no
+          planned_cost. estimated: every meal has a cost, and at least one recipe's is estimated.
+          complete: every meal's cost is complete. Show this with any planned cost.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [complete, estimated, missing, no_plan]
+      - name: planned_cost_cents
+        description: >
+          What the week's planned meals cost, in cents to four places. Empty when plan_cost_status
+          is missing; 0 when nothing was planned.
+      - name: planned_cost
+        description: planned_cost_cents in dollars and cents.
+      - name: costed_meals_cost_cents
+        description: >
+          What the meals with a cost add up to, in cents to four places. Only part of the plan
+          when plan_cost_status is missing; say so when showing it.
+        data_tests: [not_null]
+      - name: price_date
+        description: The oldest price date among the costed meals' recipes; empty when none has a cost.
+      - name: grocery_money_out_cents
+        description: Money out in Groceries that week, in whole cents, as a positive number.
+        data_tests: [not_null]
+      - name: grocery_refund_cents
+        description: Money in under Groceries that week (refunds, returns), in whole cents.
+        data_tests: [not_null]
+      - name: grocery_spend_cents
+        description: Groceries spend that week in whole cents, money out less refunds, by posted date.
+        data_tests: [not_null]
+      - name: grocery_spend
+        description: grocery_spend_cents in dollars and cents.
+      - name: spend_minus_plan_cents
+        description: >
+          grocery_spend_cents less planned_cost_cents: above 0 when more was spent than the plan
+          costs. Empty when planned_cost_cents is. Groceries bought one week are often eaten
+          another, so read it over several weeks.
+      - name: spend_minus_plan
+        description: spend_minus_plan_cents in dollars and cents.

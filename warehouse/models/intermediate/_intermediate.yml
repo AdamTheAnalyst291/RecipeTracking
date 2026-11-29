@@ -130,3 +130,29 @@ models:
         description: The date of the price used; empty with cost_cents.
       - name: price_source
         description: receipt or pantry; empty with cost_cents.
+
+  - name: int_money_spending_parts
+    description: >
+      Every piece of money that counts as spend, as the app's budgets count it
+      (packages/db/src/budgets.ts): a transaction in its own category, or each part of a split
+      in its part's category. Uncategorized money and not-spending categories are left out.
+    columns:
+      - name: household_id
+        description: The household the money belongs to.
+        data_tests: [not_null]
+      - name: transaction_id
+        description: The bank transaction.
+        data_tests: [not_null]
+      - name: split_id
+        description: The split part; empty when the transaction isn't split.
+      - name: posted_on
+        description: The date the transaction posted; spend is counted on it.
+        data_tests: [not_null]
+      - name: category_id
+        description: The spending category the money counts in.
+        data_tests: [not_null]
+      - name: category_name
+        description: The category's name.
+      - name: amount_cents
+        description: Whole cents; negative is money out, positive a refund.
+        data_tests: [not_null]
