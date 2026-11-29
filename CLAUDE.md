@@ -56,6 +56,7 @@ A child decides everything else itself, but asks the parent first:
 - before touching real data, bank sync, Key Vault, `.env`, API tokens or anything else secret
 - before creating or changing anything that could cost money (Azure resources, paid services, Anthropic API calls)
 - before changing GitHub, Azure, Trello board or Notion settings
+- before signing in to anything, or changing which account `gh`, git or `az` uses (see "Accounts" below)
 - before anything destructive (deleting data, resources, cards or branches, data-dropping migrations, force pushes)
 - when the card is unclear, or conflicts with an ADR or the glossary; a new decision goes to the parent as a proposed ADR
 - when the same blocker has failed twice
@@ -68,11 +69,18 @@ The parent passes on to Adam whatever only he can decide.
   - CI checks pass
   - the card's `Done when:` line is met
   - a `code-review` run against `main` covers the repo's standards and the card
-- **Files Adam merges himself:** `infra/`, `.github/workflows/`, database migrations that drop or rewrite data, money and Plaid code, and authentication (sign-in, OAuth, the MCP auth layer). A PR that touches any of them waits for Adam, whatever its labels say.
+- **Files Adam merges himself:** `.github/`, `infra/`, database migrations and grants, money and Plaid code, authentication (sign-in, OAuth, the MCP auth layer), and these agent rules (`CLAUDE.md`, `docs/agents/`). `.github/CODEOWNERS` lists them, and `main` won't merge a PR touching any of them until Adam approves it on GitHub, whatever its labels say (ADR-33).
 - **Auto-merge:** a PR whose card has the `Auto-merge OK` label and touches none of those files merges once CI and the review pass. The parent turns on GitHub auto-merge for it and tells Adam in one line.
 - **Everything else:** the parent reports the result to Adam in one short message, recommending merge or fix first. Nothing is posted on GitHub unless Adam asks.
 - Findings go back to the child that built the card, which fixes them on the same branch and reports again. Children never merge.
 - After a merge, the card stays out of Done until its `[Adam] Verify` step is checked.
+
+### Accounts (ADR-33)
+
+- Agents work on GitHub as the agent account, a machine user with Write access to this repo only. It can push branches, open PRs, turn on auto-merge and start workflows. It can't change settings, merge Adam's files without his approval, or approve a Prod deployment.
+- Agents never sign in as Adam, never ask for his tokens or passwords, and never run `gh auth login`, `gh auth switch` or `az login` themselves.
+- Azure CLI is signed out in agent sessions. When the parent needs an Azure check or change, it gives Adam the exact command and he runs it, then signs out again.
+- Any Prod deployment waiting for approval that Adam didn't ask for is an incident: the parent tells Adam and doesn't explain it away.
 
 ### After a merge
 
