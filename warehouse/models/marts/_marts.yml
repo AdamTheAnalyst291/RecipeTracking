@@ -67,8 +67,8 @@ models:
 
   - name: mart_price_history
     description: >
-      Every price seen for a food: receipt lines that matched it, and pantry prices for the days
-      no receipt covers. Discount lines, lines with no package size and prices of 0 are left out.
+      Every price seen for a food: receipt lines that matched it, and pantry prices that don't
+      only repeat a receipt line. Discount lines, lines with no package size and prices of 0 are left out.
     data_tests:
       - unique_combination_of_columns:
           arguments:
@@ -168,3 +168,56 @@ models:
           price (or a price of 0).
       - name: stock_value
         description: stock_value_cents in dollars and cents.
+
+  - name: mart_pantry_unaccounted_use
+    description: >
+      Stock that left the pantry without cooking to explain it, per food and month. NOT measured
+      waste, and don't call it waste: the app records nothing thrown away, so this is an upper
+      bound. Eating outside recipes, stock corrections, cooks of recipes deleted or changed
+      since, and anything over a missed snapshot all land in it. It also undercounts on restock
+      days, when only a product's net change shows.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [food_id, unit_kind, usage_month]
+    columns:
+      - name: household_id
+        description: The household whose pantry it is.
+        data_tests: [not_null]
+      - name: food_id
+        description: The food.
+        data_tests: [not_null]
+      - name: food_name
+        description: The food's name.
+      - name: usage_month
+        description: First day of the month the stock went down in (UTC).
+        data_tests: [not_null]
+      - name: unit_kind
+        description: What the quantities measure (mass, volume or count).
+      - name: base_unit
+        description: The unit the quantities are in (g, ml or ea).
+      - name: stock_drop_quantity
+        description: >
+          Decreases in the food's products between one snapshot and the next, added up over the
+          month. Increases (restocks) don't take away from it.
+      - name: explained_by_cooking_quantity
+        description: How much of the drop the cooked events in the same stretch used.
+      - name: unaccounted_quantity
+        description: stock_drop_quantity less explained_by_cooking_quantity. An upper bound on waste.
+        data_tests: [not_null]
+      - name: stretches_with_unaccounted_use
+        description: Snapshot-to-snapshot stretches (usually days) in the month with some left over.
+      - name: price_status
+        description: priced, or missing when some of it had no price on or before its day.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [priced, missing]
+      - name: unaccounted_value_cents
+        description: >
+          unaccounted_quantity at the latest price on or before each drop, in cents; empty when
+          price_status is missing.
+      - name: unaccounted_value
+        description: unaccounted_value_cents in dollars and cents.
+      - name: price_date
+        description: The oldest price the value rests on; empty with the value.

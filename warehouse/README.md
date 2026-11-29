@@ -5,7 +5,7 @@ dbt builds the `marts` schema inside the kitchen app's own Azure SQL database, f
 - `models/staging/_sources.yml`: the app's tables in `dbo`, including the daily `pantry_snapshot` (card K4).
 - `models/staging/stg_*.sql`: one view per source table, with renamed columns and money also in dollars. The marts in cards W2a and W2b build on these.
 - `models/intermediate/`: views for the working steps: units in base units, typical food conversions, the prices seen for each food, one price per food and day, and each ingredient line's cost.
-- `models/marts/`: tables. `mart_recipe_cost`, `mart_price_history` and `mart_pantry_daily` (card W2a). Every column is described.
+- `models/marts/`: tables. `mart_recipe_cost`, `mart_price_history`, `mart_pantry_daily` and `mart_pantry_unaccounted_use` (card W2a). Every column is described.
 - `seeds/`: two CSVs edited by hand. `food_unit_conversions.csv` (a cup of flour in grams) and `store_aliases.csv` (other spellings of a store). Each nightly build reloads them.
 - `models/staging/_staging.yml` and `tests/`: the dbt tests. They gate every build.
 - `macros/generate_schema_name.sql`: everything builds in `marts`, whatever schema a model names.
@@ -16,12 +16,16 @@ dbt builds the `marts` schema inside the kitchen app's own Azure SQL database, f
 
 Recipe cost is calculated only in `mart_recipe_cost` (ADR-28). Anything that shows a cost reads it from there, with its `cost_status` and `price_date`.
 
-- A food's price is its latest day with a price: from receipt lines with a package size, otherwise from the pantry. Prices of 0, discount lines and lines with no package size don't count.
-- An ingredient is priced in its own kind of unit when it can be. Otherwise a typical conversion from the seed is used, and the recipe is flagged `estimated`. So is a recipe with an ingredient that has no amount.
-- If an ingredient with an amount has no usable price, or the recipe says no servings, the status is `missing` and there is no cost per serving. Nothing partial or guessed is shown.
+- A food's price is its latest day with a price, for each kind of unit: receipt lines with a package size, and pantry prices that don't only repeat them. Prices of 0, discount lines (so a couponed item costs its price before the coupon) and lines with no package size don't count.
+- An ingredient is priced in its own kind of unit when it can be, even if a price in another kind is newer (check `price_date`). Otherwise a typical conversion from the seed is used, and the recipe is flagged `estimated`. So is a recipe with an ingredient that has no amount.
+- If an ingredient with an amount has no usable price, the status is `missing` and there is no cost at all. If only the servings are unknown, it is `missing` too: the total shows, with no cost per serving. Nothing partial or guessed is shown.
 - A conversion applies only to a food whose name matches the seed's exactly (ignoring case). To cost "plain flour" by the cup, add a row.
 
 `tests/assert_fixture_*.sql` hold the hand-worked values for the fixtures. If a seed row they rest on changes, work them out again.
+
+## Unaccounted pantry use
+
+`mart_pantry_unaccounted_use` is **not** measured waste. The app records nothing thrown away, so it counts stock that went down between snapshots and that cooking doesn't explain. Treat it as an upper bound: eating outside recipes, stock corrections and missed snapshots land in it too. It undercounts on restock days. A "threw it out" action in the app would let real waste replace it.
 
 ## One adapter override
 

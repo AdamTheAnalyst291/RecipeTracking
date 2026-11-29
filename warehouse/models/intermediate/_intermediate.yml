@@ -94,7 +94,7 @@ models:
         description: The day.
         data_tests: [not_null]
       - name: price_source
-        description: receipt or pantry; a day never mixes them.
+        description: receipt, pantry, or mixed when the day had both.
       - name: observation_count
         description: How many prices went into this one.
       - name: cents_per_base_unit

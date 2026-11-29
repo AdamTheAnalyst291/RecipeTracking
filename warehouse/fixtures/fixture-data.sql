@@ -140,3 +140,12 @@ INSERT recipe_ingredient (recipe_id, household_id, position, food_id, quantity, 
 INSERT cooked_event (household_id, recipe_id, recipe_name, servings_made, cooked_at) VALUES
   (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 4, '2026-11-18T18:00:00'),
   (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 2, '2026-11-21T18:00:00');
+
+-- Unaccounted pantry use (card W2a). During 11-25 eggs went from 10 to 6, flour was restocked,
+-- and pad kra pao was cooked for 1.2 of its 2 servings.
+INSERT pantry_snapshot (product_id, snapshot_date, stock_quantity, unit_id, package_quantity, price_cents, price_date) VALUES
+  ('00000000-0000-0000-0000-0000000000c3', '2026-11-25', 10, @ea, NULL, NULL, NULL),
+  ('00000000-0000-0000-0000-0000000000c5', '2026-11-25', 500, @g, NULL, NULL, NULL),
+  ('00000000-0000-0000-0000-0000000000c5', '2026-11-26', 1000, @g, NULL, NULL, NULL);
+INSERT cooked_event (household_id, recipe_id, recipe_name, servings_made, cooked_at) VALUES
+  (@home, '00000000-0000-0000-0000-0000000000d1', N'Pad kra pao กะเพรา', 1.2, '2026-11-25T18:00:00');

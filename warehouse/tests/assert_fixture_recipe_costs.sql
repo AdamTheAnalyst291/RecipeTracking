@@ -31,7 +31,7 @@ with expected as (
         missing_foods,
         times_cooked
     from (values
-        ('00000000-0000-0000-0000-0000000000d1', 'missing', null, null, null, null, null, null, 1, 1, 0, N'Egg', 1),
+        ('00000000-0000-0000-0000-0000000000d1', 'missing', null, null, null, null, null, null, 1, 1, 0, N'Egg', 2),
         ('00000000-0000-0000-0000-0000000000d2', 'missing', null, null, null, null, null, null, 1, 0, 0, N'Egg', 0),
         ('00000000-0000-0000-0000-0000000000d3', 'complete', 295.7399, 73.9350, 2.96, 0.74, '2026-11-18', '2026-11-22', 0, 0, 0, null, 2),
         ('00000000-0000-0000-0000-0000000000d4', 'estimated', 79.3522, 39.6761, 0.79, 0.40, '2026-11-15', '2026-11-20', 0, 0, 2, null, 0),

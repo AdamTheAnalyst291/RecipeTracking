@@ -2,9 +2,9 @@
 --   receipt  a price ledger line (card P4) that matched a food, has a package size and was
 --            paid for (discount lines are below 0 and left out)
 --   pantry   a product's price (card K4), current or in a daily snapshot
--- A staple takes its price from a receipt, so where a food has a receipt price for a date,
--- that date's pantry prices of the same kind are dropped as repeats. A price of 0 is not a
--- price: nothing is ever costed at nothing.
+-- A staple takes its price from a receipt, so where a receipt has a product's price for a date,
+-- that product's pantry price of the same date and kind is dropped as a repeat. A price of 0 is
+-- not a price: nothing is ever costed at nothing.
 with receipt_prices as (
     select
         l.household_id,
@@ -23,7 +23,7 @@ with receipt_prices as (
     join {{ ref('stg_receipts') }} r on r.receipt_id = l.receipt_id
     join {{ ref('int_unit_to_base') }} u on u.unit_id = l.unit_id
     left join {{ ref('store_aliases') }} a
-        on a.alias collate database_default = r.store collate database_default
+        on a.alias collate Latin1_General_100_CI_AS = r.store
     where l.food_id is not null and l.package_quantity is not null and l.price_cents > 0
 ),
 
@@ -70,7 +70,7 @@ prices as (
     select * from pantry_prices q
     where not exists (
         select 1 from receipt_prices r
-        where r.food_id = q.food_id and r.unit_kind = q.unit_kind and r.price_date = q.price_date
+        where r.product_id = q.product_id and r.unit_kind = q.unit_kind and r.price_date = q.price_date
     )
 )
 

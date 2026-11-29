@@ -227,10 +227,25 @@ models:
         description: The size of one package, in unit_id; empty when not given.
       - name: unit_id
         description: The unit of package_quantity; empty with it.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_units')
+                field: unit_id
       - name: food_id
         description: The food the line matched; empty when it matched nothing.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_foods')
+                field: food_id
       - name: product_id
         description: The product the line matched; empty when none or several fit.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
 
   - name: stg_cooked_events
     description: '"I made this" events (card K8).'

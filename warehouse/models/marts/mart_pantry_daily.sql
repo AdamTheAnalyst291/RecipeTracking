@@ -22,11 +22,11 @@ select
     s.stock_quantity,
     u.unit_abbreviation as unit,
     u.unit_kind,
-    cast(cast(s.stock_quantity as float) * u.base_factor as decimal(19, 4)) as base_quantity,
+    cast(cast(s.stock_quantity as float) * u.base_factor as decimal(28, 4)) as base_quantity,
     u.base_unit,
     case when s.price_cents > 0 then s.price_date end as price_date,
-    cast(s.value_cents as decimal(19, 4)) as stock_value_cents,
-    cast(s.value_cents / 100 as decimal(19, 2)) as stock_value
+    cast(s.value_cents as decimal(28, 4)) as stock_value_cents,
+    cast(s.value_cents / 100 as decimal(28, 2)) as stock_value
 from valued s
 join {{ ref('stg_products') }} p on p.product_id = s.product_id
 join {{ ref('stg_foods') }} f on f.food_id = p.food_id
