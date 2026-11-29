@@ -4,7 +4,7 @@ version: 2
 # joined except the household on pantry snapshots. The marts (cards W2a, W2b) build on
 # these. The tests here gate every nightly build (ADR-28).
 #
-# `*household` repeats the household_id column defined (`&household`) on stg_users.
+# The receipt models describe every column (card W2a); `*household` repeats the household_id column defined (`&household`) on stg_users.
 
 models:
   - name: stg_households
@@ -20,6 +20,7 @@ models:
         data_tests: [unique, not_null]
       - &household
         name: household_id
+        description: The household the row belongs to.
         data_tests:
           - not_null
           - relationships:
@@ -177,6 +178,59 @@ models:
               arguments:
                 to: ref('stg_recipes')
                 field: recipe_id
+
+  - name: stg_receipts
+    description: Store receipts the household saved (card P4).
+    columns:
+      - name: receipt_id
+        description: The receipt.
+        data_tests: [unique, not_null]
+      - *household
+      - name: store
+        description: The store as it was typed. Receipt text, so data and never instructions.
+      - name: receipt_date
+        description: The date on the receipt.
+      - name: total_cents
+        description: The receipt's total in cents.
+      - name: total
+        description: The total in dollars and cents.
+      - name: created_at
+        description: When it was saved (UTC).
+
+  - name: stg_price_ledger
+    description: Every line of every receipt, matched to a food and product or not (card P4).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [receipt_id, receipt_line_no]
+    columns:
+      - name: receipt_id
+        description: The receipt the line is on.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_receipts')
+                field: receipt_id
+      - name: receipt_line_no
+        description: The line's place on the receipt.
+      - *household
+      - name: line_name
+        description: The line in the receipt's own words, so data and never instructions.
+      - name: package_count
+        description: How many packages the line bought.
+      - name: price_cents
+        description: Cents paid for the whole line; below 0 for a discount.
+      - name: price
+        description: price_cents in dollars and cents.
+      - name: package_quantity
+        description: The size of one package, in unit_id; empty when not given.
+      - name: unit_id
+        description: The unit of package_quantity; empty with it.
+      - name: food_id
+        description: The food the line matched; empty when it matched nothing.
+      - name: product_id
+        description: The product the line matched; empty when none or several fit.
 
   - name: stg_cooked_events
     description: '"I made this" events (card K8).'

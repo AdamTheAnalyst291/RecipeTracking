@@ -2,7 +2,7 @@ version: 2
 
 # The kitchen app's own tables are the warehouse's sources (ADR-28). They live in dbo of
 # the same database; the migrations in packages/db/migrations define them. Left out on
-# purpose: schema_migration, import_source (import bookkeeping) and the plaid_* tables (bank
+# purpose: schema_migration, receipt_reminder, import_source (import bookkeeping) and the plaid_* tables (bank
 # sync bookkeeping); nothing in the marts needs them.
 sources:
   - name: app
@@ -38,6 +38,10 @@ sources:
         description: A recipe's steps, in order.
       - name: planned_meal
         description: A recipe planned for a day and meal.
+      - name: receipt
+        description: A store receipt the household saved (card P4).
+      - name: price_ledger
+        description: One line of a receipt, matched to a food and product or not (card P4).
       - name: cooked_event
         description: '"I made this": a recipe cooked, with the servings made (card K8).'
       - name: shopping_list

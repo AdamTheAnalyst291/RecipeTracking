@@ -1,0 +1,44 @@
+version: 2
+
+# Small tables edited by hand (card W2a). Each night's build reloads them.
+
+seeds:
+  - name: food_unit_conversions
+    description: >
+      Typical conversions between kinds of unit for common foods: one from_unit of the food is
+      factor to_unit. Roughly USDA FoodData Central household measures, so a recipe costed with
+      one is flagged as estimated. A food gets one only when its name matches food_name exactly,
+      ignoring case. One row per food and pair of kinds.
+    columns:
+      - name: food_name
+        description: The food's name as the kitchen app spells it.
+        data_tests: [not_null]
+      - name: from_unit
+        description: A unit abbreviation from the app's unit table.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_units')
+                field: unit_abbreviation
+      - name: to_unit
+        description: A unit abbreviation of another kind than from_unit.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_units')
+                field: unit_abbreviation
+      - name: factor
+        description: One from_unit is factor to_unit.
+        data_tests: [not_null]
+
+  - name: store_aliases
+    description: >
+      Other spellings of a store on receipts. A receipt's store matches an alias exactly,
+      ignoring case; a store not listed keeps its own spelling.
+    columns:
+      - name: alias
+        description: A spelling seen on receipts.
+        data_tests: [unique, not_null]
+      - name: store_name
+        description: The name the marts show for it.
+        data_tests: [not_null]

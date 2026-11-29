@@ -85,3 +85,58 @@ INSERT money_split (transaction_id, household_id, category_id, position, amount_
 INSERT money_budget (household_id, category_id, starts_on, amount_cents) VALUES
   (@home, '00000000-0000-0000-0000-000000000201', '2026-11-01', 60000),
   (@home, '00000000-0000-0000-0000-000000000202', '2026-11-01', NULL);
+
+-- Recipe cost (card W2a). tests/assert_fixture_recipe_costs.sql works these out by hand.
+INSERT food (id, household_id, name, default_unit_id) VALUES
+  ('00000000-0000-0000-0000-0000000000f5', @home, N'Flour', @g),
+  ('00000000-0000-0000-0000-0000000000f6', @home, N'Lime', @ea),
+  ('00000000-0000-0000-0000-0000000000f7', @home, N'Saffron', @g);
+
+-- Lime has only a pantry price. Saffron's price of 0 must not cost it at nothing.
+INSERT product (id, household_id, food_id, name, unit_id, stock_quantity, is_staple, package_quantity, price_cents, price_date) VALUES
+  ('00000000-0000-0000-0000-0000000000c5', @home, '00000000-0000-0000-0000-0000000000f5', N'Flour 5 lb', @g, 1000, 0, NULL, NULL, NULL),
+  ('00000000-0000-0000-0000-0000000000c6', @home, '00000000-0000-0000-0000-0000000000f6', N'Limes, bag of 4', @ea, 4, 0, 4, 100, '2026-11-18'),
+  ('00000000-0000-0000-0000-0000000000c7', @home, '00000000-0000-0000-0000-0000000000f7', N'Saffron pinch', @g, 1, 0, 1, 0, '2026-11-18');
+
+-- Jasmine rice was bought again after its 2026-11-01 price. As add_receipt does, the staple
+-- took the newer price (one 1 kg package); the snapshots above keep the older one.
+UPDATE product SET package_quantity = 1000, price_cents = 350, price_date = '2026-11-22'
+WHERE id = '00000000-0000-0000-0000-0000000000c1';
+
+DECLARE @kg UNIQUEIDENTIFIER = (SELECT id FROM unit WHERE abbreviation = 'kg');
+DECLARE @lb UNIQUEIDENTIFIER = (SELECT id FROM unit WHERE abbreviation = 'lb');
+DECLARE @cup UNIQUEIDENTIFIER = (SELECT id FROM unit WHERE abbreviation = 'cup');
+
+-- A store spelled the short way, a discount line, a line that matched nothing and a line with
+-- no package size.
+INSERT receipt (id, household_id, store, receipt_date, total_cents) VALUES
+  ('00000000-0000-0000-0000-000000000401', @home, N'heb', '2026-11-15', 1249),
+  ('00000000-0000-0000-0000-000000000402', @home, N'Corner Market', '2026-11-22', 700);
+INSERT price_ledger (receipt_id, line_no, household_id, name, quantity, price_cents, package_quantity, unit_id, food_id, product_id) VALUES
+  ('00000000-0000-0000-0000-000000000401', 1, @home, N'Jasmine rice 2 kg', 1, 600, 2000, @g, '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000c1'),
+  ('00000000-0000-0000-0000-000000000401', 2, @home, N'Rice coupon', 1, -50, 2000, @g, '00000000-0000-0000-0000-0000000000f1', NULL),
+  ('00000000-0000-0000-0000-000000000401', 3, @home, N'Flour', 1, 399, 5, @lb, '00000000-0000-0000-0000-0000000000f5', '00000000-0000-0000-0000-0000000000c5'),
+  ('00000000-0000-0000-0000-000000000401', 4, @home, N'Paper towels', 1, 200, NULL, NULL, NULL, NULL),
+  ('00000000-0000-0000-0000-000000000401', 5, @home, N'Eggs', 1, 100, NULL, NULL, '00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000c3'),
+  ('00000000-0000-0000-0000-000000000402', 1, @home, N'Jasmine rice 2 kg', 2, 700, 1, @kg, '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000c1');
+
+INSERT recipe (id, household_id, name, servings) VALUES
+  ('00000000-0000-0000-0000-0000000000d3', @home, N'Lime rice pudding', 4),
+  ('00000000-0000-0000-0000-0000000000d4', @home, N'Flatbread', 2),
+  ('00000000-0000-0000-0000-0000000000d5', @home, N'Saffron rice', 2),
+  ('00000000-0000-0000-0000-0000000000d6', @home, N'Rice, servings not said', NULL),
+  ('00000000-0000-0000-0000-0000000000d7', @home, N'One whole milk', 1);
+INSERT recipe_ingredient (recipe_id, household_id, position, food_id, quantity, unit_id) VALUES
+  ('00000000-0000-0000-0000-0000000000d3', @home, 1, '00000000-0000-0000-0000-0000000000f1', 0.5, @kg),
+  ('00000000-0000-0000-0000-0000000000d3', @home, 2, '00000000-0000-0000-0000-0000000000f2', 1, @cup),
+  ('00000000-0000-0000-0000-0000000000d3', @home, 3, '00000000-0000-0000-0000-0000000000f6', 2, NULL),
+  ('00000000-0000-0000-0000-0000000000d4', @home, 1, '00000000-0000-0000-0000-0000000000f5', 2, @cup),
+  ('00000000-0000-0000-0000-0000000000d4', @home, 2, '00000000-0000-0000-0000-0000000000f2', 122, @g),
+  ('00000000-0000-0000-0000-0000000000d5', @home, 1, '00000000-0000-0000-0000-0000000000f1', 200, @g),
+  ('00000000-0000-0000-0000-0000000000d5', @home, 2, '00000000-0000-0000-0000-0000000000f7', 1, @g),
+  ('00000000-0000-0000-0000-0000000000d6', @home, 1, '00000000-0000-0000-0000-0000000000f1', 100, @g),
+  ('00000000-0000-0000-0000-0000000000d7', @home, 1, '00000000-0000-0000-0000-0000000000f2', 1, @ea);
+
+INSERT cooked_event (household_id, recipe_id, recipe_name, servings_made, cooked_at) VALUES
+  (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 4, '2026-11-18T18:00:00'),
+  (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 2, '2026-11-21T18:00:00');
