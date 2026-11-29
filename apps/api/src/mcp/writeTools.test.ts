@@ -51,6 +51,8 @@ describe.skipIf(!testServer)("MCP write tools", () => {
       receipts: async () => Promise.reject(new Error("not in these tests")),
       // A test that reads a page says which.
       fetchPage: async () => Promise.reject(new Error("No page was expected")),
+      // The money tools are tested in moneyTools.test.ts.
+      money: async () => Promise.reject(new Error("not in these tests")),
     };
   }
 

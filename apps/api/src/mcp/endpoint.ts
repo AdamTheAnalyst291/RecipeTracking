@@ -2,7 +2,7 @@
  * The kitchen's MCP server (card P1, ADR-26): one Streamable HTTP endpoint, `/api/mcp`, that
  * Claude's custom connector calls with an Entra access token. It is held to the same sign-in
  * rules as the web app (auth.ts). The read tools are here, the write tools (card P2) in
- * writeTools.ts; money tools are card $5.
+ * writeTools.ts and the money tools (card $5) in moneyTools.ts.
  *
  * Every tool result is the household's own records, some of them imported from websites, so
  * the text in it is untrusted: results say so, strip control characters and are capped in size.
@@ -17,6 +17,7 @@ import type { PantryAccess } from "../functions/pantry.js";
 import type { ShoppingListAccess } from "../functions/shoppingList.js";
 import type { RecipeStore } from "../recipes/store.js";
 import { capped, clean, cleanOrNull, GUID, json, listBody, MCP_LIMITS, toolError } from "./results.js";
+import { registerMoneyTools, type MoneyToolAccess } from "./moneyTools.js";
 import { registerWriteTools, type KitchenWrites } from "./writeTools.js";
 
 export { MCP_LIMITS };
@@ -29,8 +30,8 @@ export interface KitchenReads {
   shopping: ShoppingListAccess;
 }
 
-/** Everything the tools reach. */
-export type Kitchen = KitchenReads & KitchenWrites;
+/** Everything the tools reach. Money is reads and confirming a receipt split, nothing else (ADR-27). */
+export type Kitchen = KitchenReads & KitchenWrites & { money: MoneyToolAccess };
 
 /** Largest JSON-RPC request body read, in bytes. Only save_recipe's text comes near; no real recipe passes it. */
 const MAX_REQUEST_BYTES = 256 * 1024;
@@ -187,6 +188,7 @@ function kitchenServer(user: SignedInUser, kitchen: Kitchen, log: InvocationCont
   );
 
   registerWriteTools(server, user, kitchen, log, run, now);
+  registerMoneyTools(server, user, kitchen.money, run, now);
 
   return server;
 }
