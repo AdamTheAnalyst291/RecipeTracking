@@ -4,6 +4,7 @@ import type { MoneyApi } from "./api.js";
 import type { BudgetApi } from "./budget-api.js";
 import { Budgets } from "./Budgets.js";
 import { centsText, dollarsToCents, ruleText } from "./format.js";
+import { ReceiptSplits } from "./ReceiptSplits.js";
 import "./money.css";
 
 const reasonOf = (error: unknown) => (error instanceof Error && error.message ? error.message : "Something went wrong.");
@@ -19,10 +20,11 @@ interface Props {
 /**
  * Money (card $1, ADR-27): review bank transactions and set their category, split one across
  * categories, and keep the rules that categorize new ones. Transactions themselves only come
- * from the bank import; nothing here creates them or changes an amount.
+ * from the bank import; nothing here creates them or changes an amount. The Receipts tab splits a
+ * store charge by its saved receipt, once confirmed (card $4).
  */
 export function Money({ api, budgets, today }: Props) {
-  const [tab, setTab] = useState<"transactions" | "rules" | "budgets">("transactions");
+  const [tab, setTab] = useState<"transactions" | "receipts" | "rules" | "budgets">("transactions");
   const [txs, setTxs] = useState<MoneyTransaction[] | undefined>(undefined);
   const [cats, setCats] = useState<MoneyCategory[]>([]);
   const [rules, setRules] = useState<MoneyRule[]>([]);
@@ -92,6 +94,9 @@ export function Money({ api, budgets, today }: Props) {
         <button type="button" role="tab" aria-selected={tab === "transactions"} onClick={() => setTab("transactions")}>
           Transactions
         </button>
+        <button type="button" role="tab" aria-selected={tab === "receipts"} onClick={() => setTab("receipts")}>
+          Receipts
+        </button>
         <button type="button" role="tab" aria-selected={tab === "rules"} onClick={() => setTab("rules")}>
           Rules
         </button>
@@ -107,6 +112,8 @@ export function Money({ api, budgets, today }: Props) {
       {notice && <p role="status">{notice}</p>}
       {tab === "budgets" ? (
         <Budgets api={budgets} categories={cats} today={today} />
+      ) : tab === "receipts" ? (
+        <ReceiptSplits api={api} cats={cats} onSplit={replace} />
       ) : tab === "transactions" ? (
         <Transactions
           txs={txs}

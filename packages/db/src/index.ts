@@ -94,3 +94,14 @@ export {
 } from "./money.js";
 export { createBudgets, type BudgetLine, type Budgets, type MonthBudget } from "./budgets.js";
 export { createReceiptReminders, type ReceiptReminders } from "./receiptReminders.js";
+export {
+  MATCH_DAYS_AFTER,
+  MATCH_DAYS_BEFORE,
+  createReceiptSplits,
+  type LineChoice,
+  type ReceiptSplitLine,
+  type ReceiptSplitPart,
+  type ReceiptSplitProposal,
+  type ReceiptSplits,
+  type WaitingReceipt,
+} from "./receiptSplits.js";

@@ -1,7 +1,7 @@
 import type { HttpHandler, HttpMethod } from "@azure/functions";
 import { withAuth, type AuthenticatedHandler, type Challenge } from "./auth.js";
 import { bankServices } from "./bank/services.js";
-import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, pantryAccess, receiptAccess, recipeStore, shoppingListAccess } from "./database.js";
+import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
 import { createCookingHandler } from "./functions/cooking.js";
 import { health } from "./functions/health.js";
 import { meHandler } from "./functions/me.js";
@@ -12,6 +12,7 @@ import { createPageFetcher } from "./recipes/import/fetchPage.js";
 import { createShoppingListHandlers } from "./functions/shoppingList.js";
 import { createBudgetHandlers } from "./functions/budgets.js";
 import { createMoneyHandlers } from "./functions/money.js";
+import { createReceiptSplitHandlers } from "./functions/receiptSplits.js";
 import { createBankHandlers } from "./functions/banks.js";
 import { createMcpHandlers } from "./mcp/endpoint.js";
 
@@ -28,6 +29,7 @@ const mealPlan = createMealPlanHandlers(mealPlanAccess);
 const shopping = createShoppingListHandlers(shoppingListAccess);
 const money = createMoneyHandlers(moneyAccess);
 const budgets = createBudgetHandlers(budgetAccess);
+const receiptSplits = createReceiptSplitHandlers(receiptSplitAccess);
 const banks = createBankHandlers(bankAccess, bankServices());
 const mcp = createMcpHandlers({
   recipes: recipeStore,
@@ -82,6 +84,10 @@ const specs: RouteSpec[] = [
   { name: "moneyRule", route: "money/rules/{id}", methods: ["PUT", "DELETE"], access: "household", handler: money.rule },
   { name: "moneyRuleOrder", route: "money/rule-order", methods: ["PUT"], access: "household", handler: money.ruleOrder },
   { name: "moneyApplyRules", route: "money/apply-rules", methods: ["POST"], access: "household", handler: money.applyRules },
+  // Receipt-matched splits (card $4). A proposal only reads; confirm only re-categorizes (ADR-27).
+  { name: "moneyReceiptSplits", route: "money/receipt-splits", methods: ["GET"], access: "household", handler: receiptSplits.waiting },
+  { name: "moneyReceiptSplitProposal", route: "money/receipt-splits/{id}/proposal", methods: ["POST"], access: "household", handler: receiptSplits.proposal },
+  { name: "moneyReceiptSplitConfirm", route: "money/receipt-splits/{id}/confirm", methods: ["POST"], access: "household", handler: receiptSplits.confirm },
   // Monthly category budgets (card $3, ADR-27).
   { name: "moneyBudgets", route: "money/budgets", methods: ["GET"], access: "household", handler: budgets.budgets },
   { name: "moneyBudget", route: "money/budgets/{id}", methods: ["PUT"], access: "household", handler: budgets.budget },

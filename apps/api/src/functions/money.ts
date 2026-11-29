@@ -16,11 +16,11 @@ export type MoneyAccess = (user: SignedInUser) => Promise<{ money: Money; househ
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Thrown for a request that can't be used; becomes a 400 with the message. */
-class BadRequest extends Error {}
+export class BadRequest extends Error {}
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-async function readObject(request: HttpRequest): Promise<Record<string, unknown>> {
+export async function readObject(request: HttpRequest): Promise<Record<string, unknown>> {
   let body: unknown;
   try {
     body = JSON.parse(await request.text());
@@ -31,12 +31,12 @@ async function readObject(request: HttpRequest): Promise<Record<string, unknown>
   return body;
 }
 
-function guid(value: unknown, what: string): string {
+export function guid(value: unknown, what: string): string {
   if (typeof value !== "string" || !GUID.test(value)) throw new BadRequest(`${what} must be an ID.`);
   return value;
 }
 
-const idParam = (request: HttpRequest, what: string) => guid(request.params.id ?? "", `The ${what} id`);
+export const idParam = (request: HttpRequest, what: string) => guid(request.params.id ?? "", `The ${what} id`);
 
 function text(body: Record<string, unknown>, key: string): string {
   const value = body[key];
@@ -86,10 +86,10 @@ function filterFrom(request: HttpRequest): TransactionFilter {
   return filter;
 }
 
-const fail = (status: number, error: string): HttpResponseInit => ({ status, jsonBody: { error } satisfies ApiError });
+export const fail = (status: number, error: string): HttpResponseInit => ({ status, jsonBody: { error } satisfies ApiError });
 const STATUS = { "not-found": 404, invalid: 400, conflict: 409 } as const;
 
-async function respond(context: InvocationContext, run: () => Promise<HttpResponseInit>): Promise<HttpResponseInit> {
+export async function respond(context: InvocationContext, run: () => Promise<HttpResponseInit>): Promise<HttpResponseInit> {
   try {
     return await run();
   } catch (error) {
