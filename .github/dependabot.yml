@@ -74,3 +74,5 @@ updates:
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
+
+# SEC1 check: this line is a test and the PR will be closed without merging.
