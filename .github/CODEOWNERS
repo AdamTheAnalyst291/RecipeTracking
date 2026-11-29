@@ -1,0 +1,44 @@
+# Files Adam merges himself (CLAUDE.md "Review and merge", card SEC1, ADR "Agents work under
+# their own limited GitHub account"). main requires a Code Owner's approval for any pull
+# request that touches these, so an agent can't merge them on its own.
+
+# Agent rules, and this file itself (it sits under .github/)
+/CLAUDE.md                                @AdamTheAnalyst291
+/docs/agents/                             @AdamTheAnalyst291
+
+# Workflows, actions, Dependabot and repo settings files
+/.github/                                 @AdamTheAnalyst291
+
+# Infrastructure and the deploy scripts
+/infra/                                   @AdamTheAnalyst291
+
+# Database migrations and database grants
+/packages/db/migrations/                  @AdamTheAnalyst291
+/packages/db/sql/                         @AdamTheAnalyst291
+
+# Sign-in: the API's token checks, route access and the MCP auth layer
+/apps/api/src/auth.ts                     @AdamTheAnalyst291
+/apps/api/src/routes.ts                   @AdamTheAnalyst291
+/apps/api/src/mcp/endpoint.ts             @AdamTheAnalyst291
+/apps/web/src/signIn.ts                   @AdamTheAnalyst291
+/apps/web/src/redirectBridge.ts           @AdamTheAnalyst291
+/apps/web/redirect.html                   @AdamTheAnalyst291
+/apps/web/public/staticwebapp.config.json @AdamTheAnalyst291
+
+# Money and Plaid code
+/apps/api/src/bank/                       @AdamTheAnalyst291
+/apps/api/src/functions/money.ts          @AdamTheAnalyst291
+/apps/api/src/functions/budgets.ts        @AdamTheAnalyst291
+/apps/api/src/functions/banks.ts          @AdamTheAnalyst291
+/apps/api/src/functions/receiptSplits.ts  @AdamTheAnalyst291
+/apps/api/src/mcp/moneyTools.ts           @AdamTheAnalyst291
+/packages/db/src/money.ts                 @AdamTheAnalyst291
+/packages/db/src/money/                   @AdamTheAnalyst291
+/packages/db/src/banks.ts                 @AdamTheAnalyst291
+/packages/db/src/budgets.ts               @AdamTheAnalyst291
+/packages/db/src/receiptSplits.ts         @AdamTheAnalyst291
+/apps/web/src/money/                      @AdamTheAnalyst291
+/apps/web/src/banks/                      @AdamTheAnalyst291
+/warehouse/models/marts/mart_monthly_spend_by_category.sql   @AdamTheAnalyst291
+/warehouse/models/marts/mart_grocery_spend_vs_plan_weekly.sql @AdamTheAnalyst291
+/legacy/bridge/                           @AdamTheAnalyst291
