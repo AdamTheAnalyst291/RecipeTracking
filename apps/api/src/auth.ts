@@ -11,8 +11,16 @@ export interface Household {
 export interface AuthConfig {
   /** The Entra tenant that signs tokens. */
   tenantId: string;
-  /** The kitchen's Entra app registration; tokens must be issued for it. */
+  /**
+   * The kitchen's Entra app registration (kitchen-<env>): every token must be issued for it
+   * (`aud`), and it is also the web app's client, the only one let onto the REST routes.
+   */
   clientId: string;
+  /**
+   * Claude's connector registration (kitchen-claude-<env>, ADR-32), the only client let onto
+   * `/api/mcp`. Unset until that registration exists; `/api/mcp` then refuses everyone.
+   */
+  mcpClientId: string | undefined;
   household: Household;
 }
 
@@ -25,7 +33,15 @@ export interface SignedInUser {
 
 export type AuthResult = { ok: true; user: SignedInUser } | { ok: false; response: HttpResponseInit };
 
-export type Authenticator = (request: HttpRequest) => Promise<AuthResult>;
+/**
+ * Which part of the API a request is for, and so which client may call it (card SEC5): the REST
+ * routes are the web app's alone and `/api/mcp` is Claude's connector's alone. The web app's own
+ * client is never let onto `/api/mcp`, in any environment: MCP Inspector tests on Dev sign in
+ * through kitchen-claude-dev, whose Dev registration has Inspector's redirect (ADR-32).
+ */
+export type Surface = "rest" | "mcp";
+
+export type Authenticator = (request: HttpRequest, surface: Surface) => Promise<AuthResult>;
 
 /** The delegated scope the app registration exposes, `api://<client id>/access_as_user`. */
 export const API_SCOPE = "access_as_user";
@@ -46,8 +62,18 @@ const forbidden: HttpResponseInit = {
   jsonBody: { error: "This account isn't a member of the household." },
 };
 
+const wrongClient: HttpResponseInit = {
+  status: 403,
+  jsonBody: { error: "This app isn't allowed to call this part of the kitchen." },
+};
+
+const noMcpClient: HttpResponseInit = {
+  status: 503,
+  jsonBody: { error: "Claude's connector isn't set up on this server yet." },
+};
+
 export function createAuthenticator(config: AuthConfig, keys: JWTVerifyGetKey): Authenticator {
-  return async (request) => {
+  return async (request, surface) => {
     const header = request.headers.get("authorization");
     const match = header === null ? null : /^Bearer ([^\s]+)$/i.exec(header);
     if (!match?.[1]) return { ok: false, response: unauthenticated };
@@ -76,6 +102,14 @@ export function createAuthenticator(config: AuthConfig, keys: JWTVerifyGetKey): 
     if (!scopes.includes(API_SCOPE) || !config.household.memberObjectIds.includes(objectId)) {
       return { ok: false, response: forbidden };
     }
+
+    // Which app asked for the token (v2 `azp`). Any app granted access_as_user gets tokens with
+    // the same `aud`, so this is what keeps Claude's connector off the bank and money REST
+    // routes, and every other app off everything. A token without `azp` is refused.
+    const allowedClient = surface === "mcp" ? config.mcpClientId : config.clientId;
+    if (allowedClient === undefined) return { ok: false, response: noMcpClient };
+    const client = typeof payload.azp === "string" ? payload.azp.toLowerCase() : "";
+    if (client !== allowedClient) return { ok: false, response: wrongClient };
     return {
       ok: true,
       user: { objectId, name: typeof payload.name === "string" ? payload.name : undefined, household: config.household },
@@ -92,7 +126,9 @@ const HOUSEHOLD_ID = "home";
  * Reads the auth settings Terraform puts on the Functions app:
  * - `KITCHEN_AUTH_TENANT_ID`, `KITCHEN_AUTH_CLIENT_ID`: the tenant and the app registration.
  * - `KITCHEN_HOUSEHOLD_MEMBERS`: comma-separated Entra object IDs, from Key Vault.
- * Returns the problem instead when a setting is missing or not an ID.
+ * - `KITCHEN_MCP_CLIENT_ID`: Claude's connector registration. Optional: while it's empty or not
+ *   a client ID, only `/api/mcp` is refused, and the REST routes carry on.
+ * Returns the problem instead when a required setting is missing or not an ID.
  */
 function readAuthConfig(env: Record<string, string | undefined>): AuthConfig | string {
   const tenantId = env.KITCHEN_AUTH_TENANT_ID?.trim().toLowerCase() ?? "";
@@ -106,7 +142,22 @@ function readAuthConfig(env: Record<string, string | undefined>): AuthConfig | s
   if (members.length === 0 || !members.every((id) => GUID.test(id))) {
     return "KITCHEN_HOUSEHOLD_MEMBERS is not a list of object IDs (is the household-members secret in Key Vault?)";
   }
-  return { tenantId, clientId, household: { id: HOUSEHOLD_ID, memberObjectIds: members } };
+  return { tenantId, clientId, mcpClientId: readMcpClientId(env, clientId), household: { id: HOUSEHOLD_ID, memberObjectIds: members } };
+}
+
+function readMcpClientId(env: Record<string, string | undefined>, webClientId: string): string | undefined {
+  const mcpClientId = env.KITCHEN_MCP_CLIENT_ID?.trim().toLowerCase() ?? "";
+  if (mcpClientId === "") return undefined;
+  if (!GUID.test(mcpClientId)) {
+    console.error("KITCHEN_MCP_CLIENT_ID is not a client ID; /api/mcp refuses every client until it is");
+    return undefined;
+  }
+  // The web app's client must never reach /api/mcp (see Surface), so this is a setup mistake.
+  if (mcpClientId === webClientId) {
+    console.error("KITCHEN_MCP_CLIENT_ID is the web app's own client ID, not kitchen-claude-<env>'s; /api/mcp refuses every client until it is fixed");
+    return undefined;
+  }
+  return mcpClientId;
 }
 
 /**
@@ -147,17 +198,21 @@ export type AuthenticatedHandler = (
 /** The `WWW-Authenticate` value a route sends with a 401, when plain `Bearer` isn't enough. */
 export type Challenge = (request: HttpRequest) => string;
 
-/**
- * Wraps a handler so it runs only for a signed-in household member. A `challenge` replaces
- * the 401's `WWW-Authenticate` header; the MCP endpoint uses it to tell clients where to sign in.
- */
+export interface AuthOptions {
+  /** Which part of the API this is, and so which client may call it. REST unless it says otherwise. */
+  surface?: Surface;
+  /** Replaces the 401's `WWW-Authenticate` header; the MCP endpoint uses it to tell clients where to sign in. */
+  challenge?: Challenge;
+}
+
+/** Wraps a handler so it runs only for a signed-in household member, through the client allowed on its surface. */
 export function withAuth(
   handler: AuthenticatedHandler,
   getAuthenticator: () => Authenticator = defaultAuthenticator,
-  challenge?: Challenge,
+  { surface = "rest", challenge }: AuthOptions = {},
 ): (request: HttpRequest, context: InvocationContext) => Promise<HttpResponseInit> {
   return async (request, context) => {
-    const result = await getAuthenticator()(request);
+    const result = await getAuthenticator()(request, surface);
     if (!result.ok) {
       if (challenge === undefined || result.response.status !== 401) return result.response;
       return { ...result.response, headers: { ...(result.response.headers as Record<string, string>), "WWW-Authenticate": challenge(request) } };

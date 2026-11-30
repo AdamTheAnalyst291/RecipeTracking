@@ -59,6 +59,12 @@ variable "auth_client_id" {
   default     = ""
 }
 
+variable "mcp_client_id" {
+  description = "Client ID of Claude's connector registration kitchen-claude-prod (ADR-32; GitHub variable KITCHEN_MCP_CLIENT_ID on the prod environment). Empty until it exists; /api/mcp then refuses every client."
+  type        = string
+  default     = ""
+}
+
 module "environment" {
   source = "../../modules/environment"
 
@@ -72,6 +78,7 @@ module "environment" {
   }
 
   auth_client_id = var.auth_client_id
+  mcp_client_id  = var.mcp_client_id
 
   # The bank sync's Plaid (card $2): the Production keys are in this environment's vault.
   plaid_environment = "production"

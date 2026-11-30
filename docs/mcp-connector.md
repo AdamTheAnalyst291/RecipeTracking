@@ -99,7 +99,7 @@ az ad sp create --id "$claude"
    az ad app permission grant --id "$claude" --api "$graph" --scope offline_access
    ```
 
-4. **Make the client secret.** It expires in 6 months. The command prints it once: copy it straight into Claude's connector settings (step 5), then clear the terminal. It goes nowhere else: not Key Vault, not git, not chat.
+4. **Make the client secret.** It expires in 6 months. The command prints it once: copy it straight into Claude's connector settings (step 6), then clear the terminal. It goes nowhere else: not Key Vault, not git, not chat.
 
    ```bash
    az ad app credential reset --id "$claude" --display-name claude-connector \
@@ -107,7 +107,13 @@ az ad sp create --id "$claude"
    echo "Client ID: $claude"
    ```
 
-5. **Add the connector in Claude** (claude.ai, **Settings → Connectors → Add custom connector**). Use the name `Kitchen (Dev)` and the URL from `echo $mcp`. Under **Authentication → OAuth client**, choose **Use your own OAuth client** and paste the client ID and secret. Then **Connect** and sign in as yourself. Then open the connector's tool permissions and set every write tool (`plan_meals`, `build_shopping_list`, `mark_cooked`, `add_receipt`, `save_recipe`, `split_transaction`) to ask before running, never "always allow" (see [Keeping money data in](#keeping-money-data-in-sec4)). The connector then works on the phone too (card P3).
+5. **Tell the API which client is Claude's.** The API lets only this client onto `/api/mcp`, and only the web app's onto the other routes (card SEC5). Until this is set, `/api/mcp` answers every client with 503, "Claude's connector isn't set up on this server yet." The client ID isn't secret. Set it, then rerun **Deploy Dev** (for Prod, **Deploy Prod**, and approve it) so the API gets it:
+
+   ```bash
+   gh variable set KITCHEN_MCP_CLIENT_ID --env $env --body "$claude"
+   ```
+
+6. **Add the connector in Claude** (claude.ai, **Settings → Connectors → Add custom connector**). Use the name `Kitchen (Dev)` and the URL from `echo $mcp`. Under **Authentication → OAuth client**, choose **Use your own OAuth client** and paste the client ID and secret. Then **Connect** and sign in as yourself. Then open the connector's tool permissions and set every write tool (`plan_meals`, `build_shopping_list`, `mark_cooked`, `add_receipt`, `save_recipe`, `split_transaction`) to ask before running, never "always allow" (see [Keeping money data in](#keeping-money-data-in-sec4)). The connector then works on the phone too (card P3).
 
 ## Check it with MCP Inspector (Dev)
 
@@ -120,7 +126,7 @@ In Inspector, set the transport to **Streamable HTTP**, the connection type to *
 - **Without signing in:** **Connect** must fail with 401.
 - **Signing in:** under **Authentication**, set the client ID to `$claude` and leave the secret empty: Inspector redeems the code from the browser through the SPA redirect. Set the scope to the value of `echo "$mcp/access_as_user offline_access"`. Sign in, then **List Tools**: the thirteen tools appear, and each read tool answers with your Dev data. The write tools change that data.
 
-Not yet tried against Dev: whether Inspector's browser-side OAuth can read the metadata document. The Functions app's platform CORS, which allows only the web app, may drop the document's `Access-Control-Allow-Origin: *`. If it does, check from Claude itself (step 5) instead.
+Not yet tried against Dev: whether Inspector's browser-side OAuth can read the metadata document. The Functions app's platform CORS, which allows only the web app, may drop the document's `Access-Control-Allow-Origin: *`. If it does, check from Claude itself (step 6) instead.
 
 ## Renewing the secret
 

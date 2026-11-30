@@ -102,6 +102,10 @@ resource "azurerm_function_app_flex_consumption" "api" {
     KITCHEN_AUTH_TENANT_ID    = data.azurerm_client_config.current.tenant_id
     KITCHEN_AUTH_CLIENT_ID    = var.auth_client_id
     KITCHEN_HOUSEHOLD_MEMBERS = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.this.name};SecretName=${local.household_members_secret})"
+    # Which app the token was issued to (card SEC5): REST routes take only the web app's client
+    # (KITCHEN_AUTH_CLIENT_ID) and /api/mcp only Claude's connector, kitchen-claude-<env>
+    # (ADR-32). Empty until that registration exists, and /api/mcp refuses everyone till then.
+    KITCHEN_MCP_CLIENT_ID = var.mcp_client_id
 
     # Bank sync through Plaid (card $2, ADR-27). Sandbox in Dev, Production in Prod; the keys
     # and the ntfy alert topic are secrets you add by hand to the main vault (infra/README.md).

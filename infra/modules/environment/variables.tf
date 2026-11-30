@@ -60,6 +60,22 @@ variable "auth_client_id" {
   }
 }
 
+variable "mcp_client_id" {
+  description = "Client ID of Claude's connector registration for this environment, kitchen-claude-<env> (ADR-32), created by hand. The only client the API lets onto /api/mcp (card SEC5). Empty until it exists; /api/mcp then refuses every client."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mcp_client_id == "" || can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.mcp_client_id))
+    error_message = "mcp_client_id must be empty or an app registration's client ID (a lowercase GUID)."
+  }
+
+  validation {
+    condition     = var.mcp_client_id == "" || var.mcp_client_id != var.auth_client_id
+    error_message = "mcp_client_id must be kitchen-claude-<env>'s client ID, not the web app's own (auth_client_id)."
+  }
+}
+
 variable "database_exports" {
   description = "Turns on the weekly export of the app database (card S2): a storage account and container for the exports. Prod only."
   type        = bool

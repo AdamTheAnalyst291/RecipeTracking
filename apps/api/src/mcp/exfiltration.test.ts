@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { withAuth } from "../auth.js";
 import type { FetchPage } from "../recipes/import/fetchPage.js";
 import type { RecipeStore } from "../recipes/store.js";
-import { TENANT_ID, testAuthenticator, token } from "../test/identity.js";
+import { TENANT_ID, mcpToken, testAuthenticator } from "../test/identity.js";
 import { call, connect } from "../test/mcpClient.js";
 import { createMcpHandlers, type Kitchen } from "./endpoint.js";
 import type { MoneyTools } from "./moneyTools.js";
@@ -69,7 +69,7 @@ function kitchen() {
 
 async function signedIn(reads: Kitchen) {
   const handlers = createMcpHandlers(reads, { tenantId: () => TENANT_ID, now: () => new Date("2026-11-27T15:00:00Z") });
-  return connect(withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge), "legacy", `Bearer ${await token()}`);
+  return connect(withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge }), "legacy", `Bearer ${await mcpToken()}`);
 }
 
 const dollars = (cents: number) => (Math.abs(cents) / 100).toFixed(2);
