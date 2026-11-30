@@ -5,7 +5,7 @@ import type { Recipe, RecipeSummary } from "@kitchen/shared";
 import { describe, expect, it, vi } from "vitest";
 import { withAuth } from "../auth.js";
 import type { RecipeStore } from "../recipes/store.js";
-import { SOMEONE_ELSE, TENANT_ID, testAuthenticator, token } from "../test/identity.js";
+import { SOMEONE_ELSE, TENANT_ID, mcpToken, testAuthenticator, token } from "../test/identity.js";
 import { BASE, call, connect } from "../test/mcpClient.js";
 import { createMcpHandlers, MCP_LIMITS, type Kitchen } from "./endpoint.js";
 
@@ -68,7 +68,7 @@ function fakeReads(overrides: { recipes?: Partial<RecipeStore>; plan?: Partial<M
 /** The MCP functions as routes.ts wires them, signed in against the test key instead of Entra. */
 function endpoint(reads: Kitchen, now = () => new Date("2026-11-27T15:00:00Z")) {
   const handlers = createMcpHandlers(reads, { tenantId: () => TENANT_ID, now });
-  return { mcp: withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge), metadata: handlers.metadata };
+  return { mcp: withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge }), metadata: handlers.metadata };
 }
 
 function post(authorization?: string, origin?: string): HttpRequest {
@@ -126,8 +126,8 @@ describe("MCP endpoint sign-in", () => {
   it("slows a member down with 429 after too many calls in a minute", async () => {
     let clock = new Date("2026-11-27T15:00:00Z");
     const handlers = createMcpHandlers(fakeReads().reads, { tenantId: () => TENANT_ID, now: () => clock, callsPerMinute: 2 });
-    const mcp = withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge);
-    const authorization = `Bearer ${await token()}`;
+    const mcp = withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge });
+    const authorization = `Bearer ${await mcpToken()}`;
 
     expect((await mcp(post(authorization), new InvocationContext())).status).toBe(200);
     expect((await mcp(post(authorization), new InvocationContext())).status).toBe(200);
@@ -143,7 +143,17 @@ describe("MCP endpoint sign-in", () => {
     const { reads, recipes } = fakeReads();
     const { mcp } = endpoint(reads);
 
-    const response = await mcp(post(`Bearer ${await token({ oid: SOMEONE_ELSE })}`), new InvocationContext());
+    const response = await mcp(post(`Bearer ${await mcpToken({ oid: SOMEONE_ELSE })}`), new InvocationContext());
+
+    expect(response.status).toBe(403);
+    expect(recipes.list).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token the web app got for Adam with 403, and reads nothing: /api/mcp is Claude's connector's only", async () => {
+    const { reads, recipes } = fakeReads();
+    const { mcp } = endpoint(reads);
+
+    const response = await mcp(post(`Bearer ${await token()}`), new InvocationContext());
 
     expect(response.status).toBe(403);
     expect(recipes.list).not.toHaveBeenCalled();
@@ -158,7 +168,7 @@ describe("MCP endpoint sign-in", () => {
   it("refuses a request from a web page (an Origin header), even with Adam's token", async () => {
     const { mcp } = endpoint(fakeReads().reads);
 
-    const response = await mcp(post(`Bearer ${await token()}`, "https://evil.example"), new InvocationContext());
+    const response = await mcp(post(`Bearer ${await mcpToken()}`, "https://evil.example"), new InvocationContext());
 
     expect(response.status).toBe(403);
   });
@@ -172,7 +182,7 @@ describe("MCP streams", () => {
       method: "POST",
       url: `${BASE}/mcp`,
       headers: {
-        authorization: `Bearer ${await token()}`,
+        authorization: `Bearer ${await mcpToken()}`,
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": version,
@@ -231,7 +241,7 @@ describe.each([
   ["the 2026-07-28 protocol", { pin: "2026-07-28" } as VersionNegotiationMode],
 ])("MCP tools over %s", (_era, mode) => {
   async function signedIn(reads = fakeReads().reads) {
-    return connect(endpoint(reads).mcp, mode, `Bearer ${await token()}`);
+    return connect(endpoint(reads).mcp, mode, `Bearer ${await mcpToken()}`);
   }
 
   it("lists the read tools marked read-only, and the write tools marked as writing", async () => {
@@ -354,7 +364,7 @@ describe.each([
 
 describe("MCP result sizes are capped", () => {
   async function signedIn(reads: Kitchen) {
-    return connect(endpoint(reads).mcp, "legacy", `Bearer ${await token()}`);
+    return connect(endpoint(reads).mcp, "legacy", `Bearer ${await mcpToken()}`);
   }
 
   it("lists at most the recipe cap, and says how many there are", async () => {

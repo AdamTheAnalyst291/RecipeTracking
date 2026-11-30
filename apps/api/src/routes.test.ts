@@ -15,6 +15,13 @@ describe("every API function", () => {
     expect(routes.filter((r) => r.access === "public").map((r) => r.name)).toEqual(["health", "mcpMetadata"]);
   });
 
+  it("lets Claude's connector onto the MCP endpoint only, and the web app onto every other household route", () => {
+    const household = routes.filter((r) => r.access === "household");
+
+    expect(household.filter((r) => r.surface === "mcp").map((r) => r.name)).toEqual(["mcp"]);
+    expect(household.filter((r) => r.surface === "rest").length).toBe(household.length - 1);
+  });
+
   it("answers 401 on the MCP endpoint with a challenge naming its resource metadata", async () => {
     const mcp = routes.find((r) => r.name === "mcp")!;
     const request = new HttpRequest({ method: "POST", url: "https://func-kitchen-dev.azurewebsites.net/api/mcp" });

@@ -143,7 +143,7 @@ The API's reads show its managed identity's object ID (the `function_app_princip
 
 ## Sign-in (one time per environment)
 
-The web app signs in with Microsoft Entra through MSAL, and every API function except `/api/health` checks the Entra access token the web app sends. A token must come from this tenant, be issued for the environment's app registration with the `access_as_user` scope, and belong to a household member. Anyone else gets 401 (no token or a bad one) or 403 (signed in, but not in the household). Static Web Apps' built-in sign-in isn't used: on the Free plan the API is a separate Functions app that never sees it.
+The web app signs in with Microsoft Entra through MSAL, and every API function except `/api/health` checks the Entra access token the web app sends. A token must come from this tenant, be issued for the environment's app registration with the `access_as_user` scope, and belong to a household member. It must also have been asked for by the right app (its `azp`, card SEC5): the web app's own registration for every route except `/api/mcp`, and Claude's connector registration `kitchen-claude-<env>` (`KITCHEN_MCP_CLIENT_ID`, [docs/mcp-connector.md](../docs/mcp-connector.md)) for `/api/mcp` only. Anyone else gets 401 (no token or a bad one) or 403 (signed in, but not in the household, or through another app). Static Web Apps' built-in sign-in isn't used: on the Free plan the API is a separate Functions app that never sees it.
 
 Do these before merging card F4's pull request, or just after it. Until they're done, the API refuses every request that needs sign-in with 500, the web app says sign-in isn't set up, and each Dev deploy ends with a warning. Run them in bash (Git Bash works), signed in to the Azure CLI as the subscription owner. For Prod, repeat with `prod` in place of `dev`.
 
@@ -197,6 +197,26 @@ az ad sp create --id "$app"
 
 4. Merge, or rerun **Deploy Dev**. The deploy writes the client ID into `config.json`, and its check fails unless `/api/me` answers 401 to a request without a token. Then open the web app: **Sign in with Microsoft** should show your name and household, and a private window signed in with another account should be refused.
 
+5. **Let only yourself get tokens** (card SEC5). Turn on **Assignment required** on kitchen-dev's enterprise application, so Entra issues its tokens only to people assigned to it, whatever app asks. Assign yourself first and check, then require it, so your own sign-in never breaks:
+
+   ```bash
+   app=$(az ad app list --display-name kitchen-dev --query "[0].appId" -o tsv)
+   sp=$(az ad sp show --id "$app" --query id -o tsv)
+   me=$(az ad signed-in-user show --query id -o tsv)
+   # Assign yourself with the default role (all zeros: the app defines no roles).
+   az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$sp/appRoleAssignedTo" \
+     --headers Content-Type=application/json \
+     --body "{\"principalId\":\"$me\",\"resourceId\":\"$sp\",\"appRoleId\":\"00000000-0000-0000-0000-000000000000\"}"
+   # Check: exactly one row, you.
+   az rest --method GET --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$sp/appRoleAssignedTo" \
+     --query "value[].{who:principalDisplayName, id:principalId}" -o table
+   # Only then require assignment, and check it took.
+   az ad sp update --id "$app" --set appRoleAssignmentRequired=true
+   az ad sp show --id "$app" --query appRoleAssignmentRequired
+   ```
+
+   Then sign out of the web app and in again: it still works. Someone else signing in now gets Entra's AADSTS50105 ("not assigned to a role") before any token is issued. In the portal instead: **Entra ID**, **Enterprise applications**, kitchen-dev, **Users and groups**, **Add user/group** (yourself), then **Properties**, **Assignment required?** Yes.
+
 ## Prod (one time)
 
 Prod is `environments/prod/`: the same module as Dev, in `rg-kitchen-prod` (`centralus`), with its own free-tier database, Key Vault, Functions app and Static Web App. It differs from Dev in four ways: the API accepts no `localhost` origin; the SQL admin is `kitchen-github-prod`; the Key Vault has purge protection on, because it holds the Plaid Production secret; and it has storage for the weekly database export (see "Backups"). Once on, purge protection can't be turned off, and a deleted vault can't be purged before its 7 days are up. Prod's tests (`environments/prod/tests`) pin these choices.
@@ -205,10 +225,11 @@ The bootstrap already made `rg-kitchen-prod`, the `kitchen-github-prod` identity
 
 1. **First apply.** In GitHub, **Actions → Deploy Prod → Run workflow** on `main`. The build runs, then the deploy job waits: open the run, choose **Review deployments**, tick `prod` and approve. It applies Prod's Terraform (several minutes the first time; the SQL server is the slowest part), migrates the empty database, deploys both apps and checks them. Sign-in isn't set up yet, so the run ends with a warning about it. That's expected.
 
-2. **Sign-in.** Do the three steps under "Sign-in" above with `prod` in place of `dev` (`rg-kitchen-prod`, `--env prod`, Prod's vault):
+2. **Sign-in.** Do the steps under "Sign-in" above with `prod` in place of `dev` (`rg-kitchen-prod`, `--env prod`, Prod's vault):
    1. Create the app registration `kitchen-prod`, with the Prod web app's address and its redirect bridge as its only redirect URIs. Leave out the `http://localhost:5173/` ones: in the JSON, `"redirectUris": ["https://$web/", "https://$web/redirect.html"]`.
    2. Run `gh variable set KITCHEN_AUTH_CLIENT_ID --env prod --body "$app"`.
    3. Put your object ID in Prod's `household-members` secret. Give yourself Key Vault Secrets Officer on Prod's vault first.
+   4. Assign yourself to `kitchen-prod`'s enterprise application, check, then turn on **Assignment required**: step 5 above with `--display-name kitchen-prod` in the first line, so `$app` and `$sp` are Prod's. Then check sign-in on the Prod web app.
 
 3. **Plaid.** Put the Plaid **Production** keys in Prod's vault. Dev keeps the Sandbox ones. The values go nowhere but the vault:
 

@@ -375,6 +375,52 @@ run "rejects_a_client_id_that_is_not_a_guid" {
   expect_failures = [var.auth_client_id]
 }
 
+# --- Which client may call which routes (card SEC5) --------------------------
+
+run "mcp_client_is_empty_until_claudes_connector_registration_exists" {
+  command = plan
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.api.app_settings["KITCHEN_MCP_CLIENT_ID"] == ""
+    error_message = "With no kitchen-claude-<env> registration, KITCHEN_MCP_CLIENT_ID must be empty, so /api/mcp refuses every client."
+  }
+}
+
+run "api_lets_claudes_connector_registration_onto_mcp" {
+  command = plan
+
+  variables {
+    auth_client_id = "00000000-0000-0000-0000-000000000004"
+    mcp_client_id  = "00000000-0000-0000-0000-000000000005"
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.api.app_settings["KITCHEN_MCP_CLIENT_ID"] == "00000000-0000-0000-0000-000000000005"
+    error_message = "The API must let only kitchen-claude-<env>'s client onto /api/mcp."
+  }
+}
+
+run "rejects_an_mcp_client_id_that_is_not_a_guid" {
+  command = plan
+
+  variables {
+    mcp_client_id = "kitchen-claude-dev"
+  }
+
+  expect_failures = [var.mcp_client_id]
+}
+
+run "rejects_the_web_apps_own_client_as_the_mcp_client" {
+  command = plan
+
+  variables {
+    auth_client_id = "00000000-0000-0000-0000-000000000004"
+    mcp_client_id  = "00000000-0000-0000-0000-000000000004"
+  }
+
+  expect_failures = [var.mcp_client_id]
+}
+
 # --- Database exports (card S2) ----------------------------------------------
 
 run "no_export_storage_unless_asked_for" {

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withAuth, type SignedInUser } from "../auth.js";
 import { createPageFetcher, type FetchPage } from "../recipes/import/fetchPage.js";
 import { createSqlRecipeStore } from "../recipes/store.js";
-import { ADAM, TENANT_ID, testAuthenticator, token } from "../test/identity.js";
+import { ADAM, TENANT_ID, mcpToken, testAuthenticator } from "../test/identity.js";
 import { BASE, call, connect } from "../test/mcpClient.js";
 import { createMcpHandlers, MCP_LIMITS, type Kitchen } from "./endpoint.js";
 
@@ -58,11 +58,11 @@ describe.skipIf(!testServer)("MCP write tools", () => {
 
   function mcpFunction(over: Kitchen) {
     const handlers = createMcpHandlers(over, { tenantId: () => TENANT_ID, now: () => new Date("2026-11-27T15:00:00Z") });
-    return withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge);
+    return withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge });
   }
 
   async function signedIn(over: Kitchen = kitchen()) {
-    return connect(mcpFunction(over), "legacy", `Bearer ${await token()}`);
+    return connect(mcpFunction(over), "legacy", `Bearer ${await mcpToken()}`);
   }
 
   const rows = async (query: string) => (await pool.request().query(query)).recordset;
@@ -269,7 +269,7 @@ describe.skipIf(!testServer)("MCP write tools", () => {
     const request = new HttpRequest({
       method: "POST",
       url: `${BASE}/mcp`,
-      headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      headers: { authorization: `Bearer ${await mcpToken()}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: { string: ` \n${JSON.stringify([cook(1), cook(2)])}` },
     });
 

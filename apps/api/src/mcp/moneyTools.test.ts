@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withAuth, type SignedInUser } from "../auth.js";
 import { moneyToolAccess } from "../database.js";
 import { createSqlRecipeStore } from "../recipes/store.js";
-import { ADAM, TENANT_ID, testAuthenticator, token } from "../test/identity.js";
+import { ADAM, TENANT_ID, mcpToken, testAuthenticator } from "../test/identity.js";
 import { call, connect } from "../test/mcpClient.js";
 import { createMcpHandlers, type Kitchen } from "./endpoint.js";
 
@@ -92,7 +92,7 @@ describe.skipIf(!testServer)("MCP money tools", () => {
 
   async function signedIn(over: Kitchen = kitchen()) {
     const handlers = createMcpHandlers(over, { tenantId: () => TENANT_ID, now: () => new Date("2026-11-27T15:00:00Z") });
-    return connect(withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge), "legacy", `Bearer ${await token()}`);
+    return connect(withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge }), "legacy", `Bearer ${await mcpToken()}`);
   }
 
   describe("search_transactions", () => {

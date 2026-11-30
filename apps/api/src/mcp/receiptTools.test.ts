@@ -8,7 +8,7 @@ import type sql from "mssql";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { withAuth, type SignedInUser } from "../auth.js";
-import { ADAM, TENANT_ID, testAuthenticator, token } from "../test/identity.js";
+import { ADAM, TENANT_ID, mcpToken, testAuthenticator } from "../test/identity.js";
 import { call, connect } from "../test/mcpClient.js";
 import { createMcpHandlers, MCP_LIMITS, type Kitchen } from "./endpoint.js";
 
@@ -60,7 +60,7 @@ describe.skipIf(!testServer)("add_receipt", () => {
       receipts: async () => ({ receipts: createReceipts(pool), householdId: await member() }),
     };
     const handlers = createMcpHandlers(kitchen, { tenantId: () => TENANT_ID, now: () => new Date("2026-11-27T15:00:00Z") });
-    return connect(withAuth(handlers.mcp, () => testAuthenticator, handlers.challenge), "legacy", `Bearer ${await token()}`);
+    return connect(withAuth(handlers.mcp, () => testAuthenticator, { surface: "mcp", challenge: handlers.challenge }), "legacy", `Bearer ${await mcpToken()}`);
   }
 
   /** A food with a product of the same name, as the pantry makes them. */

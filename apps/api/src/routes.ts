@@ -1,5 +1,5 @@
 import type { HttpHandler, HttpMethod } from "@azure/functions";
-import { withAuth, type AuthenticatedHandler, type Challenge } from "./auth.js";
+import { withAuth, type AuthenticatedHandler, type Challenge, type Surface } from "./auth.js";
 import { bankServices } from "./bank/services.js";
 import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, moneyToolAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
 import { createCookingHandler } from "./functions/cooking.js";
@@ -52,10 +52,12 @@ interface RouteBase {
  * Every API function. A household route is wrapped in the sign-in check here, so a new
  * function can't forget it; `public` is for the health check and the MCP endpoint's sign-in
  * metadata only (routes.test.ts holds that). `challenge` replaces a 401's `WWW-Authenticate`.
+ * `surface` says which client may call it (auth.ts): `mcp` is Claude's connector's only, and
+ * every other household route is the web app's only (card SEC5).
  */
 type RouteSpec =
   | (RouteBase & { access: "public"; handler: HttpHandler })
-  | (RouteBase & { access: "household"; handler: AuthenticatedHandler; challenge?: Challenge });
+  | (RouteBase & { access: "household"; handler: AuthenticatedHandler; surface?: Surface; challenge?: Challenge });
 
 const specs: RouteSpec[] = [
   { name: "health", route: "health", methods: ["GET"], access: "public", handler: health },
@@ -99,11 +101,13 @@ const specs: RouteSpec[] = [
   { name: "moneyBankSandboxResetLogin", route: "money/banks/{id}/sandbox-reset-login", methods: ["POST"], access: "household", handler: banks.sandboxResetLogin },
   // The MCP server for Claude (ADR-26): read tools (card P1), write tools (card P2) and money tools (card $5). GET and
   // DELETE answer 405, as a stateless server does. Its 401 points clients at the metadata below.
-  { name: "mcp", route: "mcp", methods: ["POST", "GET", "DELETE"], access: "household", handler: mcp.mcp, challenge: mcp.challenge },
+  { name: "mcp", route: "mcp", methods: ["POST", "GET", "DELETE"], access: "household", surface: "mcp", handler: mcp.mcp, challenge: mcp.challenge },
   // RFC 9728 protected resource metadata: which Entra tenant signs MCP clients in. Public by design.
   { name: "mcpMetadata", route: ".well-known/oauth-protected-resource/mcp", methods: ["GET"], access: "public", handler: mcp.metadata },
 ];
 
-export const routes: (RouteBase & { access: RouteSpec["access"]; handler: HttpHandler })[] = specs.map((spec) =>
-  spec.access === "public" ? spec : { ...spec, handler: withAuth(spec.handler, undefined, spec.challenge) },
-);
+export const routes: (RouteBase & { access: RouteSpec["access"]; surface?: Surface; handler: HttpHandler })[] = specs.map((spec) => {
+  if (spec.access === "public") return spec;
+  const surface = spec.surface ?? "rest";
+  return { ...spec, surface, handler: withAuth(spec.handler, undefined, { surface, challenge: spec.challenge }) };
+});
