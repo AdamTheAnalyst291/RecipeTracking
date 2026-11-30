@@ -183,8 +183,7 @@ resource "azurerm_role_assignment" "deploy_role_assignments" {
   principal_type       = "ServicePrincipal"
   description          = "Lets Terraform grant the API's managed identity its storage and Key Vault roles, and the backup and warehouse identities theirs, to service principals other than itself, and nothing else."
 
-  # ABAC on the role assignment (card SEC7, ADR "Deploy identities can't grant roles to
-  # themselves"). A write must name an allowed role AND a principal other than this deploy
+  # ABAC on the role assignment (card SEC7, ADR-34). A write must name an allowed role AND a principal other than this deploy
   # identity AND a service principal; a delete must meet the same three on the existing
   # assignment. So kitchen-github-<env> can't give itself Key Vault Secrets User on the token
   # vault, and can't grant to, or remove, a user's or group's assignment (Adam's own access).

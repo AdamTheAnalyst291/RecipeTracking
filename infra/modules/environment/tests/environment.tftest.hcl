@@ -626,8 +626,8 @@ run "a_token_vault_read_by_anyone_but_the_api_raises_an_alert" {
   }
 
   assert {
-    condition     = strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).query, "\"SecretGet\"")
-    error_message = "The alert must look at secret reads (SecretGet)."
+    condition     = strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).query, "OperationName in (\"SecretGet\", \"SecretBackup\")")
+    error_message = "The alert must look at every operation that returns a secret's value: SecretGet, and SecretBackup (which Key Vault Secrets Officer also allows)."
   }
 
   assert {

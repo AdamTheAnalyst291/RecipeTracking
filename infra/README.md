@@ -82,7 +82,7 @@ Set `environments = ["dev", "uat", "prod"]` in `terraform.tfvars`, apply again, 
 - **Token vault**, a second Key Vault with Azure RBAC that holds only the Plaid access tokens (card $2). The API's identity has Key Vault Secrets Officer on it, and only on it, so connecting a bank can store its token without the API ever being able to write the main vault. The API finds it through `KITCHEN_TOKEN_VAULT_NAME`.
 - **Azure SQL:** a server that accepts Microsoft Entra sign-in only, with the environment's deploy identity (`kitchen-github-<env>`) as its admin so the pipeline can run migrations, and a firewall that lets in Azure services only. Its database uses the free offer and pauses for the rest of the month instead of billing when the free allowance runs out. The API finds it through its `SQL_SERVER` and `SQL_DATABASE` app settings and signs in with its managed identity. That identity is a database user with read and write access to the data (`db_datareader` and `db_datawriter`, nothing more), which the migration step creates after each migration from the identity's client ID (the `function_app_client_id` output).
 - **Logs:** a Log Analytics workspace (pay-as-you-go, 30 days' retention) and a workspace-based Application Insights resource, `appi-kitchen-<env>-<suffix>`, which the API's logs and request traces go to. Both cap ingestion at 0.05 GB a day, about 1.5 GB a month per environment, so Dev and Prod together stay inside the 5 GB a month that's free. To read the logs, open the Application Insights resource in the portal and choose **Logs** (for example `traces | where severityLevel >= 3 | order by timestamp desc`) or **Failures**.
-- **Key Vault audit:** both vaults send their `AuditEvent` log (every secret read and write, who made it and from where, allowed or refused) to the Log Analytics workspace, and an alert rule, `alert-kitchen-<env>-token-vault-read`, fires on any token-vault `SecretGet` by anyone other than the API's identity, including you. See "Key Vault audit".
+- **Key Vault audit:** both vaults send their `AuditEvent` log (every secret read and write, who made it and from where, allowed or refused) to the Log Analytics workspace, and an alert rule, `alert-kitchen-<env>-token-vault-read`, fires on any token-vault `SecretGet` or `SecretBackup` (both return the value) by anyone other than the API's identity, including you. See "Key Vault audit".
 - **Database exports** (Prod only, `database_exports`): a storage account (Terraform refuses to destroy it) `stkitchenbak<env><suffix>` with Entra sign-in only, blob versioning, 30-day soft delete and a private `database-exports` container, where the weekly export writes. See "Backups".
 
 Names carry a suffix derived from the subscription, environment and region, so they stay the same from run to run. The Deploy Dev run's summary lists them.
@@ -116,7 +116,7 @@ In PowerShell: `az keyvault secret set --vault-name $vault --name plaid-secret -
 
 Card SEC7. Every operation on either vault lands in the environment's Log Analytics workspace (`log-kitchen-<env>-<suffix>`) as a row in `AzureDiagnostics`, a few minutes after it happens, and is kept 30 days. It counts toward the workspace's 0.05 GB daily cap, but a day's audit rows are far smaller than that. If the cap is reached (a flood of API logs), ingestion stops until the next UTC day, audit rows included: the workspace's **Usage and estimated costs** page shows it.
 
-The rule `alert-kitchen-<env>-token-vault-read` runs every 15 minutes over the last 30 and fires when anyone but the API's managed identity reads a secret in the token vault, refused attempts included. A read may be reported twice, because the windows overlap. It costs about $0.50 a month per environment (one log alert rule at 15-minute frequency, Azure's list price), and the first 1,000 alert emails a month are free.
+The rule `alert-kitchen-<env>-token-vault-read` runs every 15 minutes over the last 30 and fires when anyone but the API's managed identity reads a secret in the token vault (`SecretGet`, or `SecretBackup`, which also returns the value), refused attempts included. A read may be reported twice, because the windows overlap. It costs about $0.50 a month per environment (one log alert rule at 15-minute frequency, Azure's list price), and the first 1,000 alert emails a month are free.
 
 **Where it emails** (one time per environment): add the GitHub Environment **secret** (not variable) `KITCHEN_SECURITY_ALERT_EMAIL` on `dev` and `prod` (**Settings → Environments → <env> → Environment secrets**), then deploy. It's a secret so the address stays out of the public Actions logs and out of git; Terraform marks it sensitive. Until it's set, the rule runs and shows fired alerts in the portal (**Monitor → Alerts**), but emails nobody. The alert never goes to ntfy: the app itself can read the ntfy topic.
 
@@ -134,6 +134,12 @@ AzureDiagnostics
 ```
 
 The API's reads show its managed identity's object ID (the `function_app_principal_id` output). Anything else reading the token vault (`Vault` ending in `-t`) is what the alert is for.
+
+**What this doesn't cover** (ADR-34):
+
+- A deploy identity deploys the API's code, so it could read tokens *as the API*, which the alert can't tell apart from normal use.
+- As Contributor on its resource group, a deploy identity could change a vault's settings, or delete the diagnostic settings or the alert rule. The subscription's Activity Log (portal: **Monitor → Activity log**, 90 days, free) records who did that.
+- The API still has Key Vault Secrets Officer on the token vault, which also allows list, delete and purge. A custom role with only get, set and read metadata (audit finding H7) is a follow-up card. Its role definition has to come from the bootstrap, and merges deploy Dev before you re-apply the bootstrap, so it needs a two-step rollout.
 
 ## Sign-in (one time per environment)
 

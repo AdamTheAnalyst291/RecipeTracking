@@ -301,7 +301,8 @@ resource "azurerm_monitor_action_group" "security_email" {
   }
 }
 
-# Fires on any SecretGet in the token vault whose caller isn't the API's managed identity:
+# Fires on any SecretGet or SecretBackup (both return a secret's value) in the token vault
+# whose caller isn't the API's managed identity:
 # Adam reading a token by hand, a deploy identity that has found a way in, or anyone else.
 # Refused reads count too. It looks back 30 minutes every 15, so a late-arriving audit row
 # isn't missed (a read may then be reported twice). The caller's object ID is in one of two
@@ -311,7 +312,7 @@ resource "azurerm_monitor_action_group" "security_email" {
 resource "azurerm_monitor_scheduled_query_rules_alert_v2" "token_vault_read" {
   name                 = "alert-kitchen-${var.environment}-token-vault-read"
   display_name         = "Kitchen ${var.environment}: token vault read by someone other than the API"
-  description          = "A Plaid access token in ${azurerm_key_vault.tokens.name} was read (SecretGet) by a caller other than the API's managed identity. Look at the Key Vault audit rows in Log Analytics (infra/README.md, \"Key Vault audit\")."
+  description          = "A Plaid access token in ${azurerm_key_vault.tokens.name} was read (SecretGet or SecretBackup) by a caller other than the API's managed identity. Look at the Key Vault audit rows in Log Analytics (infra/README.md, \"Key Vault audit\")."
   resource_group_name  = var.resource_group_name
   location             = var.location
   scopes               = [azurerm_log_analytics_workspace.this.id]
@@ -329,7 +330,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "token_vault_read" {
       AzureDiagnostics
       | where ResourceProvider == "MICROSOFT.KEYVAULT"
       | where _ResourceId =~ "${lower(azurerm_key_vault.tokens.id)}"
-      | where OperationName == "SecretGet"
+      | where OperationName in ("SecretGet", "SecretBackup")
       | extend CallerObjectId = tolower(coalesce(
           tostring(column_ifexists("identity_claim_oid_g", "")),
           tostring(column_ifexists("identity_claim_http_schemas_microsoft_com_identity_claims_objectidentifier_g", ""))))
