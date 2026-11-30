@@ -40,8 +40,9 @@ check() {
 
 check "a migrator that stops for want of a server passes, though it exits 1" 0 "Migrator looks complete: 1 migrations" ":"
 
-check "server settings in the environment don't reach the migrator" 0 "Migrator looks complete" \
-  "echo 'if (process.env.SQL_SERVER || process.env.SQL_DATABASE) process.exit(2); $starts' > dist/cli.js; export SQL_SERVER=x SQL_DATABASE=y"
+SQL_SERVER=x SQL_DATABASE=y \
+  check "server settings in the environment don't reach the migrator" 0 "Migrator looks complete" \
+  "echo 'if (process.env.SQL_SERVER || process.env.SQL_DATABASE) process.exit(2); $starts' > dist/cli.js"
 
 check "a missing cli.js fails" 1 "::error::The migrator has no dist/cli.js" "rm dist/cli.js"
 
