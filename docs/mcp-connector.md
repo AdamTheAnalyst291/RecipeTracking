@@ -1,6 +1,6 @@
 # Claude connector (MCP endpoint)
 
-The API's MCP server (card P1, ADR-26) lives at `https://<api-host>/api/mcp`. It speaks Streamable HTTP, statelessly: both the 2026-07-28 protocol and the 2025 handshake that Claude's connectors use today. Money tools come with card $5.
+The API's MCP server (card P1, ADR-26) lives at `https://<api-host>/api/mcp`. It speaks Streamable HTTP, statelessly: both the 2026-07-28 protocol and the 2025 handshake that Claude's connectors use today. The money tools came with card $5.
 
 ## Tools
 
@@ -16,9 +16,20 @@ All act within the signed-in member's household, through the same functions and 
 | `build_shopping_list` | A new list from the plan for the given days, less what staples hold. |
 | `mark_cooked` | "I made this": takes the ingredients out of pantry stock and records it. Can't be undone. |
 | `add_receipt` | Saves a receipt Claude read (up to 200 lines) to the price ledger; matched staples take its price when it is newer than theirs. Says which lines weren't matched. Claude confirms the lines with you first. |
-| `save_recipe` | A new recipe from a web page (the importer, which only reaches public websites) or from fields Claude read from text. Saved straight away, without the web app's check-the-draft step. |
+| `save_recipe` | A new recipe from a web page (the importer, which only reaches public websites) or from fields Claude read from text. Saved straight away, without the web app's check-the-draft step. Addresses are held to the rules below. |
+| `search_transactions`, `get_spending_by_category`, `get_receipts_to_split` | Money reads (card $5). |
+| `split_transaction` | Re-categorizes a charge by its receipt, only after you agree to the proposed split. |
 
-Recipe, receipt and page text is untrusted data. The tool descriptions tell Claude to write only when the person asks, but that is guidance, not a control: keep the connector asking for approval before write tools (**Settings → Connectors**), above all `save_recipe` with a URL, which fetches whatever address Claude gives.
+## Keeping money data in (SEC4)
+
+Recipe, receipt, page and bank text is untrusted data. Any of it can tell Claude to send what it has read, such as your transactions, to someone else's server. What stops it:
+
+- **The rule: keep "ask before write tools" on for this connector, always** (in claude.ai **Settings → Connectors**, the Kitchen connector's tool permissions: every write tool set to ask, never "always allow"). The tool descriptions tell Claude to write only when you ask, but that is guidance, not a control. When Claude asks to run `save_recipe` with a `url`, read the address before you approve it.
+- **The money tools never fetch anything.** Only `save_recipe` with a `url` reaches outside the kitchen; every other tool is marked closed-world, and a test checks it.
+- **What `save_recipe` will fetch for Claude** (`apps/api/src/mcp/importUrl.ts`): only the address's origin and path. The query and fragment are never sent, and a long one is refused. It also refuses a username, a port, unusual characters, a long host or path, runs that look like base64 or hex, and more numbers than a recipe id or dated path needs. The same rules apply to a recipe's `sourceUrl`, since the app shows it as a link. These rules cap what one approved call could carry; they can't stop data spelled out as words in a path (`/target-sample-grocer`), which is why the ask-first rule matters.
+- **The web app's paste box** (`POST /api/recipe-import`) keeps the importer's looser rules (any public address, query included): only you type into it, and Claude can't reach it.
+
+If an address is refused, paste it into the app's recipe import instead, or let Claude read the page and save the recipe from its text.
 
 ## How sign-in works
 
@@ -105,7 +116,7 @@ npx @modelcontextprotocol/inspector@2.15.0
 In Inspector, set the transport to **Streamable HTTP**, the connection type to **Via Proxy**, and the URL to `$mcp`. The endpoint refuses browser-direct calls, because they carry an `Origin` header, and it has no CORS preflight.
 
 - **Without signing in:** **Connect** must fail with 401.
-- **Signing in:** under **Authentication**, set the client ID to `$claude` and leave the secret empty: Inspector redeems the code from the browser through the SPA redirect. Set the scope to the value of `echo "$mcp/access_as_user offline_access"`. Sign in, then **List Tools**: the nine tools appear, and each read tool answers with your Dev data. The write tools change that data.
+- **Signing in:** under **Authentication**, set the client ID to `$claude` and leave the secret empty: Inspector redeems the code from the browser through the SPA redirect. Set the scope to the value of `echo "$mcp/access_as_user offline_access"`. Sign in, then **List Tools**: the thirteen tools appear, and each read tool answers with your Dev data. The write tools change that data.
 
 Not yet tried against Dev: whether Inspector's browser-side OAuth can read the metadata document. The Functions app's platform CORS, which allows only the web app, may drop the document's `Access-Control-Allow-Origin: *`. If it does, check from Claude itself (step 5) instead.
 

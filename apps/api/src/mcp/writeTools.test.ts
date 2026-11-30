@@ -353,14 +353,14 @@ describe.skipIf(!testServer)("MCP write tools", () => {
     });
 
     it.each(["http://127.0.0.1/recipe", "http://169.254.169.254/latest/meta-data", "file:///etc/passwd"])(
-      "won't fetch %s (the importer's own guard)",
+      "won't fetch %s (refused before the importer's own guard)",
       async (url) => {
         const client = await signedIn({ ...kitchen(), fetchPage: createPageFetcher() });
 
         const result = await call(client, "save_recipe", { url });
 
         expect(result.isError).toBe(true);
-        expect(result.text).toMatch(/public website|web address/i);
+        expect(result.text).toMatch(/can't be imported through Claude/i);
         expect(await recipes()).toEqual([]);
       },
     );
