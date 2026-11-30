@@ -58,7 +58,7 @@ jobs:
     outputs:
       artifact: ${{ steps.artifact.outputs.name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # to check the commit is on main
 
@@ -80,15 +80,36 @@ jobs:
       # Build, test, package and check both apps, exactly as Deploy Dev does.
       - uses: ./.github/actions/build-kitchen
 
+      # The migrator, packaged here so the deploy job never runs pnpm install or a build
+      # next to Prod's OIDC token (card SEC2): compiled code, migrations and production
+      # dependencies (mssql) only, in a flat node_modules like the API's.
+      - name: Package the migrator
+        run: pnpm --filter @kitchen/db deploy --prod --config.node-linker=hoisted build/db
+
+      # Catches a broken migrator here, before the deploy job signs in. Run with no server
+      # named, it loads every module (mssql included) and stops before connecting.
+      - name: Check the migrator
+        run: |
+          set -uo pipefail
+          for f in dist/cli.js node_modules/mssql/package.json; do
+            [ -f "build/db/$f" ] || { echo "::error::The migrator has no $f"; exit 1; }
+          done
+          ls build/db/migrations/*.sql > /dev/null || { echo "::error::The migrator has no migrations"; exit 1; }
+          out=$(env -u SQL_SERVER -u SQL_DATABASE node build/db/dist/cli.js 2>&1)
+          grep -qF "Set SQL_SERVER and SQL_DATABASE." <<< "$out" || { echo "$out"; echo "::error::The migrator doesn't start"; exit 1; }
+          echo "Migrator looks complete: $(ls build/db/migrations/*.sql | wc -l) migrations"
+
       - id: artifact
         run: echo "name=kitchen-prod-build-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: |
             build/api.zip
             build/web
+            build/db
+            !build/db/node_modules/.bin
           if-no-files-found: error
           retention-days: 30
 
@@ -125,11 +146,11 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # --- Terraform ---------------------------------------------------------
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
@@ -171,19 +192,20 @@ jobs:
       # Before the new API goes out, so the code never meets a database older than it
       # expects. The Prod deploy identity is the SQL server's Entra admin; no password
       # exists. Migrations only ever add (card F6).
+      #
+      # The migrator comes prebuilt from the build job, so nothing here installs packages
+      # or runs build tools while this job holds Prod's OIDC token (card SEC2).
 
-      - uses: pnpm/action-setup@v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: build
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
-          cache: pnpm
 
-      - run: pnpm install --frozen-lockfile --filter @kitchen/db...
-
-      - run: pnpm --filter @kitchen/db build
-
-      - uses: azure/login@v3
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -199,14 +221,9 @@ jobs:
           API_USER_CLIENT_ID: ${{ env.FUNCTION_APP_CLIENT_ID }}
           BACKUP_READER_NAME: kitchen-github-prod-backup
           BACKUP_READER_CLIENT_ID: ${{ vars.AZURE_BACKUP_CLIENT_ID }}
-        run: pnpm --filter @kitchen/db migrate
+        run: node build/db/dist/cli.js
 
       # --- Deploy ------------------------------------------------------------
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.build.outputs.artifact }}
-          path: build
 
       # Retries the upload while a brand-new app's publish endpoint refuses it.
       - name: Deploy the API

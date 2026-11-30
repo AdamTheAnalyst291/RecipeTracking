@@ -32,8 +32,14 @@ updates:
     groups:
       warehouse:
         patterns: ["*"]
+  # Actions are pinned to commit SHAs with the version in a same-line comment
+  # (`@<sha> # v7.0.1`, card SEC2); Dependabot moves both. "/" covers .github/workflows
+  # only, so each composite action's folder is listed too; add new ones here.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/build-kitchen"
+      - "/.github/actions/setup-dbt"
     schedule:
       interval: "monthly"
   - package-ecosystem: "terraform"
