@@ -69,6 +69,9 @@ check "a local action passes" 0 "" "
 check "a docker image pinned by digest passes" 0 "" "
       - uses: docker://alpine@$digest # 3.20"
 
+check "a docker image with a short digest fails" 1 "docker://alpine@sha256:0123" "
+      - uses: docker://alpine@sha256:0123"
+
 check "a docker image on a tag fails" 1 "docker://alpine:3.20" "
       - uses: docker://alpine:3.20"
 
@@ -80,12 +83,46 @@ check "a commented-out uses line is ignored" 0 "" "
       # - uses: actions/checkout@v7
       - run: echo 'uses: actions/checkout@v7'"
 
-# With no arguments it scans the repository's workflows and composite actions, which
-# must all be pinned.
+check "a tag in a flow map fails" 1 "actions/checkout@v7" "
+      - { uses: actions/checkout@v7, with: { fetch-depth: 0 } }"
+
+check "a SHA in a flow map passes" 0 "" "
+      - {name: x, uses: actions/checkout@$sha}"
+
+# With no arguments it scans a repository's workflows and composite actions, and checks
+# Dependabot lists every composite action's folder.
+# repo_check <name> <expected exit code> <expected text, or ""> <dependabot directories lines>
+repo_check() {
+  local name="$1" want_code="$2" want_text="$3" dirs="$4" work out code
+  work="$(mktemp -d)"
+  mkdir -p "$work/.github/workflows" "$work/.github/actions/build"
+  printf '    steps:\n      - uses: actions/checkout@%s # v7.0.0\n' "$sha" > "$work/.github/workflows/ci.yml"
+  printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/setup-node@%s # v7.0.0\n' "$sha" > "$work/.github/actions/build/action.yml"
+  printf 'version: 2\nupdates:\n  - package-ecosystem: "github-actions"\n    directories:\n%s\n' "$dirs" > "$work/.github/dependabot.yml"
+  out="$(cd "$work" && bash "$script" 2>&1)"
+  code=$?
+  if [ "$code" -ne "$want_code" ]; then
+    echo "FAIL: $name: exit $code, want $want_code"; echo "$out"; failures=$((failures + 1))
+  elif [ -n "$want_text" ] && ! grep -qF -- "$want_text" <<< "$out"; then
+    echo "FAIL: $name: output lacks '$want_text'"; echo "$out"; failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+  rm -rf "$work"
+}
+
+repo_check "a repo whose composite action Dependabot watches passes" 0 "" '      - "/"
+      - "/.github/actions/build"'
+
+repo_check "a composite action missing from dependabot.yml fails" 1 "/.github/actions/build isn't in" '      - "/"'
+
+repo_check "a longer folder name doesn't count as the action's" 1 "/.github/actions/build isn't in" '      - "/"
+      - "/.github/actions/build-other"'
+
 (cd "$here/../../.." && bash "$script") > /dev/null 2>&1
 code=$?
-if [ "$code" -eq 0 ]; then echo "ok: the repository's own workflows are pinned"
-else echo "FAIL: the repository's own workflows are not all pinned"; failures=$((failures + 1)); fi
+if [ "$code" -eq 0 ]; then echo "ok: the repository's own workflows are pinned and watched"
+else echo "FAIL: the repository's own workflows are not all pinned and watched"; failures=$((failures + 1)); fi
 
 if [ "$failures" -gt 0 ]; then echo "$failures failed"; exit 1; fi
 echo "All passed"
