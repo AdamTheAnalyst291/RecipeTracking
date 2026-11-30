@@ -106,8 +106,8 @@ export function createAuthenticator(config: AuthConfig, keys: JWTVerifyGetKey): 
     // Which app asked for the token (v2 `azp`). Any app granted access_as_user gets tokens with
     // the same `aud`, so this is what keeps Claude's connector off the bank and money REST
     // routes, and every other app off everything. A token without `azp` is refused.
+    if (surface === "mcp" && config.mcpClientId === undefined) return { ok: false, response: noMcpClient };
     const allowedClient = surface === "mcp" ? config.mcpClientId : config.clientId;
-    if (allowedClient === undefined) return { ok: false, response: noMcpClient };
     const client = typeof payload.azp === "string" ? payload.azp.toLowerCase() : "";
     if (client !== allowedClient) return { ok: false, response: wrongClient };
     return {

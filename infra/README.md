@@ -199,7 +199,7 @@ The bootstrap already made `rg-kitchen-prod`, the `kitchen-github-prod` identity
    1. Create the app registration `kitchen-prod`, with the Prod web app's address and its redirect bridge as its only redirect URIs. Leave out the `http://localhost:5173/` ones: in the JSON, `"redirectUris": ["https://$web/", "https://$web/redirect.html"]`.
    2. Run `gh variable set KITCHEN_AUTH_CLIENT_ID --env prod --body "$app"`.
    3. Put your object ID in Prod's `household-members` secret. Give yourself Key Vault Secrets Officer on Prod's vault first.
-   4. Assign yourself to `kitchen-prod`'s enterprise application, check, then turn on **Assignment required** (step 5 above, with `kitchen-prod`).
+   4. Assign yourself to `kitchen-prod`'s enterprise application, check, then turn on **Assignment required**: step 5 above with `--display-name kitchen-prod` in the first line, so `$app` and `$sp` are Prod's. Then check sign-in on the Prod web app.
 
 3. **Plaid.** Put the Plaid **Production** keys in Prod's vault. Dev keeps the Sandbox ones. The values go nowhere but the vault:
 

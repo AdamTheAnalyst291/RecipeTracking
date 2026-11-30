@@ -44,7 +44,8 @@ If an address is refused, paste it into the app's recipe import instead, or let 
 - **Requests with an `Origin` header** (a web page) are refused with 403. Claude calls from Anthropic's servers and sends none.
 - **Rate limit:** 120 calls a minute per member and per running instance; more get 429 with `Retry-After: 60`.
 - **The advertised address** comes from Azure's `WEBSITE_HOSTNAME` (the app's own host name), never from the request's Host header.
-- **Tokens aren't tied to the MCP endpoint.** A token for kitchen-<env> works on the REST routes and on `/api/mcp` alike, whichever client got it, since both hold callers to the same rules. Only Adam's account gets in either way.
+- **Each client reaches only its own routes** (card SEC5). The API checks which app asked for the token (its v2 `azp`): `/api/mcp` takes only `kitchen-claude-<env>` (the `KITCHEN_MCP_CLIENT_ID` setting), and every other route takes only the web app's kitchen-<env>. So Claude's token can't call the bank or money REST routes, and the web app's token can't call `/api/mcp`. Any other app, or a token without `azp`, gets 403. Until `KITCHEN_MCP_CLIENT_ID` is set, `/api/mcp` answers 503. Only Adam's account gets in either way.
+- **Merging or deploying with the connector already set up:** set `KITCHEN_MCP_CLIENT_ID` (step 5 below) on that environment first. Otherwise the connector gets 503 from that deploy until it's set and the environment is redeployed.
 
 ## Set up (one time per environment)
 
