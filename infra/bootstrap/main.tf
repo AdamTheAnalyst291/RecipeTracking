@@ -70,7 +70,8 @@ locals {
   # API's managed identity, to the backup identity on the export container (card S2),
   # and Key Vault Secrets Officer for the API's identity on the token-only vault, where
   # the API writes bank tokens (card $2, PR #54). Nothing else, so a deploy identity
-  # can't make itself Owner.
+  # can't make itself Owner. The condition below also stops it granting any of these to
+  # itself, or to a user or group (card SEC7).
   delegable_role_ids = [
     "b7e6dc6d-f1e8-4753-8033-0f276bb0955b", # Storage Blob Data Owner
     "4633458b-17de-408a-b874-0445c86b69e6", # Key Vault Secrets User
@@ -180,8 +181,14 @@ resource "azurerm_role_assignment" "deploy_role_assignments" {
   role_definition_name = "Role Based Access Control Administrator"
   principal_id         = azuread_service_principal.deploy[each.key].object_id
   principal_type       = "ServicePrincipal"
-  description          = "Lets Terraform grant the API's managed identity its storage and Key Vault roles, and the backup identity its export container role, and nothing else."
+  description          = "Lets Terraform grant the API's managed identity its storage and Key Vault roles, and the backup and warehouse identities theirs, to service principals other than itself, and nothing else."
 
+  # ABAC on the role assignment (card SEC7, ADR-34). A write must name an allowed role AND a principal other than this deploy
+  # identity AND a service principal; a delete must meet the same three on the existing
+  # assignment. So kitchen-github-<env> can't give itself Key Vault Secrets User on the token
+  # vault, and can't grant to, or remove, a user's or group's assignment (Adam's own access).
+  # The API's managed identity and the backup and warehouse identities are all service
+  # principals. Syntax: learn.microsoft.com/azure/role-based-access-control/delegate-role-assignments-examples.
   condition_version = "2.0"
   condition         = <<-EOT
     (
@@ -191,6 +198,10 @@ resource "azurerm_role_assignment" "deploy_role_assignments" {
      OR
      (
       @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.delegable_roles}}
+      AND
+      @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {${azuread_service_principal.deploy[each.key].object_id}}
+      AND
+      @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}
      )
     )
     AND
@@ -201,6 +212,10 @@ resource "azurerm_role_assignment" "deploy_role_assignments" {
      OR
      (
       @Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.delegable_roles}}
+      AND
+      @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {${azuread_service_principal.deploy[each.key].object_id}}
+      AND
+      @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}
      )
     )
   EOT

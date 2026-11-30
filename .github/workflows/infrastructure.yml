@@ -125,6 +125,8 @@ jobs:
       TF_VAR_deploy_identity_object_id: ${{ vars.AZURE_PRINCIPAL_ID }}
       TF_VAR_auth_client_id: ${{ vars.KITCHEN_AUTH_CLIENT_ID }}
       TF_VAR_mcp_client_id: ${{ vars.KITCHEN_MCP_CLIENT_ID }}
+      # Where the token-vault read alert is emailed (card SEC7). A secret, so it stays out of the public logs.
+      TF_VAR_security_alert_email: ${{ secrets.KITCHEN_SECURITY_ALERT_EMAIL }}
     defaults:
       run:
         working-directory: infra/environments/dev

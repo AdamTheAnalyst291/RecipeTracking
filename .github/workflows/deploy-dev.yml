@@ -106,6 +106,8 @@ jobs:
       # Claude's connector registration kitchen-claude-dev (ADR-32, card SEC5), the only client
       # let onto /api/mcp. Empty until it exists; /api/mcp refuses every client till then.
       TF_VAR_mcp_client_id: ${{ vars.KITCHEN_MCP_CLIENT_ID }}
+      # Where the token-vault read alert is emailed (card SEC7). A secret, so it stays out of the public logs.
+      TF_VAR_security_alert_email: ${{ secrets.KITCHEN_SECURITY_ALERT_EMAIL }}
       # The nightly warehouse build's identity (card W1, infra/README.md "Warehouse"). Empty until it exists.
       TF_VAR_warehouse_identity_object_id: ${{ vars.AZURE_WAREHOUSE_PRINCIPAL_ID }}
     outputs:

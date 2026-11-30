@@ -103,3 +103,15 @@ variable "backup_identity_object_id" {
     error_message = "backup_identity_object_id must be empty or a service principal's object ID (a lowercase GUID)."
   }
 }
+
+variable "security_alert_email" {
+  description = "Where the token-vault read alert is emailed (card SEC7). Set from the GitHub Environment secret KITCHEN_SECURITY_ALERT_EMAIL, never committed. Empty: the alert rule still runs and shows in the portal, but emails nobody."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.security_alert_email == "" || can(regex("^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$", var.security_alert_email))
+    error_message = "security_alert_email must be empty or an email address."
+  }
+}
