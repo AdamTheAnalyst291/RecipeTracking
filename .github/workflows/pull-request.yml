@@ -73,6 +73,15 @@ jobs:
           TURBO_CACHE_DIR: .turbo/cache
           KITCHEN_TEST_SQL: Server=localhost,1433;User Id=sa;Password=Kitchen_Test_1!;TrustServerCertificate=true
 
+      # Card SEC2: Deploy Prod's build job packages and checks the migrator, but that
+      # workflow never runs on a pull request. The same script runs here, on what turbo
+      # just built.
+      - name: Migrator check script tests
+        run: bash .github/scripts/tests/check-migrator.test.sh
+
+      - name: Package and check the migrator
+        run: bash .github/scripts/package-migrator.sh
+
   warehouse:
     name: dbt build against fixtures
     runs-on: ubuntu-latest
