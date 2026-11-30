@@ -59,6 +59,13 @@ variable "warehouse_identity_object_id" {
   default     = ""
 }
 
+variable "security_alert_email" {
+  description = "Where the token-vault read alert is emailed (card SEC7): GitHub Environment secret KITCHEN_SECURITY_ALERT_EMAIL on the dev environment. A secret rather than a variable so it stays out of the public Actions logs. Empty: the alert rule runs but emails nobody."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 module "environment" {
   source = "../../modules/environment"
 
@@ -72,6 +79,9 @@ module "environment" {
   }
 
   auth_client_id = var.auth_client_id
+
+  # The Key Vault audit alert (card SEC7) emails this address.
+  security_alert_email = var.security_alert_email
 
   # The bank sync's Plaid (card $2): the Sandbox keys are in this environment's vault.
   plaid_environment = "sandbox"

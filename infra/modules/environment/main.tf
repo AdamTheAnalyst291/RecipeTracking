@@ -255,6 +255,105 @@ resource "azurerm_role_assignment" "api_token_vault" {
   principal_type       = "ServicePrincipal"
 }
 
+# --- Key Vault audit (card SEC7) -------------------------------------------------
+# Every vault operation (who read which secret, from where, allowed or refused) goes to
+# the environment's Log Analytics workspace, so a read of a Plaid access token by anyone
+# but the API is on record and raises the alert below. Only AuditEvent, no metrics: the
+# workspace's daily cap is small and a few hundred audit rows a day are a few hundred KB.
+# Retention is the workspace's free 30 days. If the cap is reached, ingestion (audit
+# included) stops until the next day; infra/README.md, "Key Vault audit", says how to check.
+
+locals {
+  audited_vaults = {
+    main   = azurerm_key_vault.this.id
+    tokens = azurerm_key_vault.tokens.id
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "key_vault_audit" {
+  for_each = local.audited_vaults
+
+  name                       = "audit-to-log-analytics"
+  target_resource_id         = each.value
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+
+  enabled_log {
+    category = "AuditEvent"
+  }
+}
+
+# Emails the address in security_alert_email (a GitHub Environment secret, never in git).
+# Email only, never ntfy: the ntfy topic is a secret the app itself can read, so an
+# intruder who has the app could watch or drown that channel.
+resource "azurerm_monitor_action_group" "security_email" {
+  # Whether an address is set isn't secret; the address is.
+  count = nonsensitive(var.security_alert_email != "") ? 1 : 0
+
+  name                = "ag-kitchen-${var.environment}-security"
+  resource_group_name = var.resource_group_name
+  short_name          = "kitchen-sec"
+  tags                = local.tags
+
+  email_receiver {
+    name                    = "security-email"
+    email_address           = var.security_alert_email
+    use_common_alert_schema = true
+  }
+}
+
+# Fires on any SecretGet or SecretBackup (both return a secret's value) in the token vault
+# whose caller isn't the API's managed identity:
+# Adam reading a token by hand, a deploy identity that has found a way in, or anyone else.
+# Refused reads count too. It looks back 30 minutes every 15, so a late-arriving audit row
+# isn't missed (a read may then be reported twice). The caller's object ID is in one of two
+# columns depending on the token, and AzureDiagnostics creates columns only once data
+# arrives, hence column_ifexists. Cost: one log alert rule at 15-minute frequency, about
+# $0.50 a month at Azure's list price; the first 1,000 alert emails a month are free.
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "token_vault_read" {
+  name                 = "alert-kitchen-${var.environment}-token-vault-read"
+  display_name         = "Kitchen ${var.environment}: token vault read by someone other than the API"
+  description          = "A Plaid access token in ${azurerm_key_vault.tokens.name} was read (SecretGet or SecretBackup) by a caller other than the API's managed identity. Look at the Key Vault audit rows in Log Analytics (infra/README.md, \"Key Vault audit\")."
+  resource_group_name  = var.resource_group_name
+  location             = var.location
+  scopes               = [azurerm_log_analytics_workspace.this.id]
+  severity             = 1
+  evaluation_frequency = "PT15M"
+  window_duration      = "PT30M"
+  # The AzureDiagnostics table appears in the workspace only after the first audit row,
+  # so on the first apply the query can't be checked yet.
+  skip_query_validation   = true
+  auto_mitigation_enabled = false
+  tags                    = local.tags
+
+  criteria {
+    query                   = <<-KQL
+      AzureDiagnostics
+      | where ResourceProvider == "MICROSOFT.KEYVAULT"
+      | where _ResourceId =~ "${lower(azurerm_key_vault.tokens.id)}"
+      | where OperationName in ("SecretGet", "SecretBackup")
+      | extend CallerObjectId = tolower(coalesce(
+          tostring(column_ifexists("identity_claim_oid_g", "")),
+          tostring(column_ifexists("identity_claim_http_schemas_microsoft_com_identity_claims_objectidentifier_g", ""))))
+      | where CallerObjectId != "${lower(azurerm_function_app_flex_consumption.api.identity[0].principal_id)}"
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  dynamic "action" {
+    for_each = azurerm_monitor_action_group.security_email
+    content {
+      action_groups = [action.value.id]
+    }
+  }
+}
+
 # --- App database ------------------------------------------------------------
 
 resource "azurerm_mssql_server" "this" {

@@ -158,3 +158,25 @@ run "prod_banks_use_plaid_production_and_a_purge_protected_token_vault" {
     error_message = "Prod's token vault must be named for prod, within 24 characters."
   }
 }
+
+run "prod_emails_the_token_vault_alert_once_the_address_is_set" {
+  command = plan
+
+  variables {
+    security_alert_email = "alerts@example.com"
+  }
+
+  assert {
+    condition     = module.environment.settings.security_alert_emailed
+    error_message = "Prod must pass KITCHEN_SECURITY_ALERT_EMAIL through to the token-vault alert (card SEC7)."
+  }
+}
+
+run "prod_alert_emails_nobody_until_the_address_is_set" {
+  command = plan
+
+  assert {
+    condition     = !module.environment.settings.security_alert_emailed
+    error_message = "Without an address there is no email action group."
+  }
+}

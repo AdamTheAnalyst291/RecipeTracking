@@ -7,6 +7,20 @@
 mock_provider "azurerm" {}
 mock_provider "azuread" {}
 
+# Each deploy identity gets a known object ID at plan time, so the role-assignment
+# conditions, which name it, can be read.
+override_resource {
+  target          = azuread_service_principal.deploy["dev"]
+  override_during = plan
+  values          = { object_id = "00000000-0000-0000-0000-0000000000d1" }
+}
+
+override_resource {
+  target          = azuread_service_principal.deploy["prod"]
+  override_during = plan
+  values          = { object_id = "00000000-0000-0000-0000-0000000000f1" }
+}
+
 variables {
   subscription_id      = "00000000-0000-0000-0000-000000000001"
   tenant_id            = "00000000-0000-0000-0000-000000000002"
@@ -241,5 +255,62 @@ run "no_warehouse_identity_without_dev" {
   assert {
     condition     = length(azuread_application.warehouse) == 0
     error_message = "Without Dev there is no warehouse build yet."
+  }
+}
+
+# --- Deploy identities can't grant roles to themselves (card SEC7) ---------------
+
+run "deploy_identities_can_grant_roles_only_to_other_service_principals" {
+  command = plan
+
+  # A self-grant is refused: role assignment writes need a principal other than the
+  # deploy identity itself, and the new assignment's principal must be a service principal.
+  assert {
+    condition     = strcontains(azurerm_role_assignment.deploy_role_assignments["dev"].condition, "@Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000d1}")
+    error_message = "The dev deploy identity must not be able to grant a role to itself."
+  }
+
+  assert {
+    condition     = strcontains(azurerm_role_assignment.deploy_role_assignments["prod"].condition, "@Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000f1}")
+    error_message = "The prod deploy identity must not be able to grant a role to itself."
+  }
+
+  assert {
+    condition     = alltrue([for e, a in azurerm_role_assignment.deploy_role_assignments : strcontains(a.condition, "@Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}")])
+    error_message = "Deploy identities may grant roles to service principals only (the API, backup and warehouse identities), never to users or groups."
+  }
+
+  # Deletes follow the same rule, on the existing assignment (@Resource).
+  assert {
+    condition     = strcontains(azurerm_role_assignment.deploy_role_assignments["prod"].condition, "@Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000f1}")
+    error_message = "The prod deploy identity must not be able to remove its own role assignments either."
+  }
+
+  assert {
+    condition     = alltrue([for e, a in azurerm_role_assignment.deploy_role_assignments : strcontains(a.condition, "@Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}")])
+    error_message = "Deploy identities may remove only service principals' role assignments, so they can't take Adam's own access away."
+  }
+
+  # Each identity is excluded by its own ID, not the other environment's.
+  assert {
+    condition     = !strcontains(azurerm_role_assignment.deploy_role_assignments["dev"].condition, "00000000-0000-0000-0000-0000000000f1") && !strcontains(azurerm_role_assignment.deploy_role_assignments["prod"].condition, "00000000-0000-0000-0000-0000000000d1")
+    error_message = "Each deploy identity's condition must name that identity itself."
+  }
+
+  # The whole condition, with whitespace collapsed: each action's three limits are joined
+  # with AND inside that action's branch, so none can be satisfied on its own.
+  assert {
+    condition = trimspace(replace(azurerm_role_assignment.deploy_role_assignments["dev"].condition, "/\\s+/", " ")) == join(" ", [
+      "( ( !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'}) ) OR (",
+      "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7}",
+      "AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000d1}",
+      "AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
+      ") ) AND ( ( !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'}) ) OR (",
+      "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7}",
+      "AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000d1}",
+      "AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
+      ") )",
+    ])
+    error_message = "A role assignment write or delete must match an allowed role AND another principal AND a service principal."
   }
 }
