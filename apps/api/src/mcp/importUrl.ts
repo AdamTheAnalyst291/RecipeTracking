@@ -21,7 +21,7 @@
  */
 export type McpImportUrl = { ok: true; url: string } | { ok: false; message: string };
 
-export const MCP_URL_LIMITS = {
+const LIMITS = {
   /** The query and fragment together, though neither is sent: room for tracking tags. */
   query: 100,
   hostLength: 80,
@@ -59,7 +59,7 @@ export function mcpImportUrl(text: string): McpImportUrl {
   if (url.username || url.password) return refused("it has a username or password in it");
   if (url.port !== "") return refused("it names a port");
   // Never sent; a long one isn't a tracking tag but something to carry.
-  if (url.search.length + url.hash.length > MCP_URL_LIMITS.query) return refused("its query is too long");
+  if (url.search.length + url.hash.length > LIMITS.query) return refused("its query is too long");
 
   const host = url.hostname;
   let path: string;
@@ -68,26 +68,35 @@ export function mcpImportUrl(text: string): McpImportUrl {
   } catch {
     return refused("its path isn't readable");
   }
-  if (host.length > MCP_URL_LIMITS.hostLength || host.split(".").length > MCP_URL_LIMITS.hostLabels) return refused("its host name is too long");
-  if (path.length > MCP_URL_LIMITS.pathLength) return refused("its path is too long");
+  if (host.length > LIMITS.hostLength || host.split(".").length > LIMITS.hostLabels) return refused("its host name is too long");
+  if (path.length > LIMITS.pathLength) return refused("its path is too long");
   if (!SAFE.test(host) || !SAFE.test(path)) return refused("it has characters a recipe page's address doesn't need");
 
-  const runs = `${host}/${path}`.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
-  let mixed = 0;
-  let caseBumps = 0;
-  for (const run of runs) {
-    const letters = /\p{L}/u.test(run);
-    const digits = /\p{N}/u.test(run);
-    if (letters && digits) mixed++;
-    caseBumps += (run.match(/\p{Ll}\p{Lu}/gu) ?? []).length;
-    if (letters && digits && run.length >= MCP_URL_LIMITS.mixedRun) return refused("part of it looks like encoded data");
-    if (letters && !digits && run.length > MCP_URL_LIMITS.letterRun) return refused("part of it looks like encoded data");
-  }
-  // Base64 cut into short pieces: each piece passes, but together they mix case and digits throughout.
-  if (mixed > MCP_URL_LIMITS.mixedRuns || caseBumps > MCP_URL_LIMITS.caseBumps) return refused("part of it looks like encoded data");
-  const numbers = `${host}/${path}`.match(/\p{N}+/gu) ?? [];
-  if ((host.match(/\p{N}+/gu) ?? []).length > MCP_URL_LIMITS.hostNumbers) return refused("its host name has more numbers in it than a website's name needs");
-  if (numbers.length > MCP_URL_LIMITS.numbers || numbers.join("").length > MCP_URL_LIMITS.digits) return refused("it has more numbers in it than a recipe page's address needs");
+  const both = `${host}/${path}`;
+  if (looksEncoded(both)) return refused("part of it looks like encoded data");
+  if (numbersIn(host).length > LIMITS.hostNumbers) return refused("its host name has more numbers in it than a website's name needs");
+  const numbers = numbersIn(both);
+  if (numbers.length > LIMITS.numbers || numbers.join("").length > LIMITS.digits) return refused("it has more numbers in it than a recipe page's address needs");
 
   return { ok: true, url: `${url.origin}${url.pathname}` };
+}
+
+const numbersIn = (text: string) => text.match(/\p{N}+/gu) ?? [];
+
+/** Base64, hex or a run-together word list, whole or cut into short pieces. */
+function looksEncoded(text: string): boolean {
+  let mixedRuns = 0;
+  let caseBumps = 0;
+  for (const run of text.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)) {
+    const hasDigits = /\p{N}/u.test(run);
+    if (hasDigits && /\p{L}/u.test(run)) {
+      if (run.length >= LIMITS.mixedRun) return true;
+      mixedRuns++;
+    } else if (!hasDigits && run.length > LIMITS.letterRun) {
+      return true;
+    }
+    caseBumps += (run.match(/\p{Ll}\p{Lu}/gu) ?? []).length;
+  }
+  // Cut into short pieces, each passes, but together they mix case and digits throughout.
+  return mixedRuns > LIMITS.mixedRuns || caseBumps > LIMITS.caseBumps;
 }

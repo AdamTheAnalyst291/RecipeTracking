@@ -26,10 +26,12 @@ Recipe, receipt, page and bank text is untrusted data. Any of it can tell Claude
 
 - **The rule: keep "ask before write tools" on for this connector, always** (in claude.ai **Settings → Connectors**, the Kitchen connector's tool permissions: every write tool set to ask, never "always allow"). The tool descriptions tell Claude to write only when you ask, but that is guidance, not a control. When Claude asks to run `save_recipe` with a `url`, read the address before you approve it.
 - **The money tools never fetch anything.** Only `save_recipe` with a `url` reaches outside the kitchen; every other tool is marked closed-world, and a test checks it.
-- **What `save_recipe` will fetch for Claude** (`apps/api/src/mcp/importUrl.ts`): only the address's origin and path. The query and fragment are never sent, and a long one is refused. It also refuses a username, a port, unusual characters, a long host or path, runs that look like base64 or hex, and more numbers than a recipe id or dated path needs. The same rules apply to a recipe's `sourceUrl`, since the app shows it as a link. These rules cap what one approved call could carry; they can't stop data spelled out as words in a path (`/target-sample-grocer`), which is why the ask-first rule matters.
+- **What `save_recipe` will fetch for Claude** (`apps/api/src/mcp/importUrl.ts`): only the address's origin and path. The query and fragment are never sent, and a long one is refused. It also refuses a username, a port, unusual characters, a long host or path, runs that look like base64 or hex, and more numbers than a recipe id or dated path needs. The same rules apply to a recipe's `sourceUrl`, which is kept as its origin and path, since the app shows it as a link. These rules cap what one approved call could carry; they can't stop data spelled out as words in a path (`/target-sample-grocer`), which is why the ask-first rule matters.
 - **The web app's paste box** (`POST /api/recipe-import`) keeps the importer's looser rules (any public address, query included): only you type into it, and Claude can't reach it.
 
-If an address is refused, paste it into the app's recipe import instead, or let Claude read the page and save the recipe from its text.
+If an address is refused, paste it into the app's recipe import instead, or let Claude read the page and save the recipe from its text. A site whose recipe pages need a query (`?recipe=123`) loads the wrong page through Claude; use the paste box for those.
+
+**Why the money tools aren't on a connector of their own:** Claude turns connectors on per conversation, and they are usually all on together, so a separate money connector would still sit beside `save_recipe`. Claude's own web search and fetch, outside this app, can be steered the same way. The ask-first rule covers both; a second connector would add Entra setup without closing the gap.
 
 ## How sign-in works
 
@@ -105,7 +107,7 @@ az ad sp create --id "$claude"
    echo "Client ID: $claude"
    ```
 
-5. **Add the connector in Claude** (claude.ai, **Settings → Connectors → Add custom connector**). Use the name `Kitchen (Dev)` and the URL from `echo $mcp`. Under **Authentication → OAuth client**, choose **Use your own OAuth client** and paste the client ID and secret. Then **Connect** and sign in as yourself. The connector then works on the phone too (card P3).
+5. **Add the connector in Claude** (claude.ai, **Settings → Connectors → Add custom connector**). Use the name `Kitchen (Dev)` and the URL from `echo $mcp`. Under **Authentication → OAuth client**, choose **Use your own OAuth client** and paste the client ID and secret. Then **Connect** and sign in as yourself. Then open the connector's tool permissions and set every write tool (`plan_meals`, `build_shopping_list`, `mark_cooked`, `add_receipt`, `save_recipe`, `split_transaction`) to ask before running, never "always allow" (see [Keeping money data in](#keeping-money-data-in-sec4)). The connector then works on the phone too (card P3).
 
 ## Check it with MCP Inspector (Dev)
 

@@ -195,10 +195,11 @@ export function registerWriteTools(
 
         let input: unknown = recipe;
         let newFoods: string[] | undefined;
-        if (recipe?.sourceUrl !== undefined) {
-          // Stored as a link the person may later open, so it is held to the same rules as a fetch.
+        if (recipe?.sourceUrl !== undefined && recipe.sourceUrl.trim() !== "") {
+          // Stored as a link the person may later open, so it is held to the same rules as a fetch,
+          // and kept as its origin and path.
           const source = mcpImportUrl(recipe.sourceUrl);
-          if (!source.ok) return toolError(`The recipe wasn't saved: its sourceUrl isn't allowed. ${source.message}`);
+          if (!source.ok) return toolError(`The recipe wasn't saved because of its source link. ${source.message}`);
           input = { ...recipe, sourceUrl: source.url };
         }
         if (url !== undefined) {
