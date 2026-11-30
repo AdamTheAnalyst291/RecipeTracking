@@ -554,3 +554,152 @@ run "rejects_a_warehouse_identity_that_is_not_a_guid" {
 
   expect_failures = [var.warehouse_identity_object_id]
 }
+
+# --- Key Vault audit (card SEC7) -------------------------------------------------
+
+run "both_vaults_send_their_audit_log_to_the_workspace" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_key_vault.this
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.KeyVault/vaults/main" }
+  }
+  override_resource {
+    target          = azurerm_key_vault.tokens
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.KeyVault/vaults/tokens" }
+  }
+  override_resource {
+    target          = azurerm_log_analytics_workspace.this
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.OperationalInsights/workspaces/log" }
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.key_vault_audit["main"].target_resource_id == azurerm_key_vault.this.id && azurerm_monitor_diagnostic_setting.key_vault_audit["tokens"].target_resource_id == azurerm_key_vault.tokens.id
+    error_message = "Both the main vault and the token vault must have an audit diagnostic setting."
+  }
+
+  assert {
+    condition     = alltrue([for d in azurerm_monitor_diagnostic_setting.key_vault_audit : d.log_analytics_workspace_id == azurerm_log_analytics_workspace.this.id])
+    error_message = "Vault audit logs must go to this environment's Log Analytics workspace."
+  }
+
+  assert {
+    condition     = alltrue([for d in azurerm_monitor_diagnostic_setting.key_vault_audit : toset([for l in d.enabled_log : l.category]) == toset(["AuditEvent"])])
+    error_message = "Each vault must send its AuditEvent log, and only that, so every secret read is recorded."
+  }
+
+  assert {
+    condition     = alltrue([for d in azurerm_monitor_diagnostic_setting.key_vault_audit : length(d.enabled_metric) == 0])
+    error_message = "Vault metrics stay out of the workspace: they would only use up its small daily cap."
+  }
+}
+
+run "a_token_vault_read_by_anyone_but_the_api_raises_an_alert" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_key_vault.tokens
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.KeyVault/vaults/kv-kitchen-dev-abc123-t" }
+  }
+  override_resource {
+    target          = azurerm_log_analytics_workspace.this
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.OperationalInsights/workspaces/log" }
+  }
+  override_resource {
+    target          = azurerm_function_app_flex_consumption.api
+    override_during = plan
+    # Mocked nested blocks take one object for every block of that kind.
+    values = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Web/sites/func"
+      identity = { principal_id = "00000000-0000-0000-0000-0000000000a1" }
+    }
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.scopes == tolist([azurerm_log_analytics_workspace.this.id])
+    error_message = "The alert must query this environment's workspace, where the vault's audit log goes."
+  }
+
+  assert {
+    condition     = strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).query, "\"SecretGet\"")
+    error_message = "The alert must look at secret reads (SecretGet)."
+  }
+
+  assert {
+    condition     = strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).query, lower(azurerm_key_vault.tokens.id))
+    error_message = "The alert must look at the token vault."
+  }
+
+  assert {
+    condition     = strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).query, "!= \"00000000-0000-0000-0000-0000000000a1\"")
+    error_message = "Reads by the API's own managed identity are expected; anyone else's must raise the alert."
+  }
+
+  assert {
+    condition = (
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).operator == "GreaterThan" &&
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).threshold == 0 &&
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.criteria).time_aggregation_method == "Count"
+    )
+    error_message = "A single read by someone else must be enough to fire the alert."
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.evaluation_frequency == "PT15M"
+    error_message = "The alert runs every 15 minutes, the cheapest log alert frequency."
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.skip_query_validation
+    error_message = "The vault's audit table doesn't exist in the workspace until the first event, so the query can't be validated on the first apply."
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_action_group.security_email) == 0 && length(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.action) == 0
+    error_message = "Without an alert email the rule still exists, but nothing is emailed."
+  }
+}
+
+run "the_alert_emails_the_address_given_and_never_ntfy" {
+  command = plan
+
+  variables {
+    security_alert_email = "alerts@example.com"
+  }
+
+  override_resource {
+    target          = azurerm_monitor_action_group.security_email
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Insights/actionGroups/ag" }
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_action_group.security_email) == 1 && one(azurerm_monitor_action_group.security_email[0].email_receiver).email_address == "alerts@example.com"
+    error_message = "The alert must email the address in security_alert_email."
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_action_group.security_email[0].webhook_receiver) == 0 && length(azurerm_monitor_action_group.security_email[0].sms_receiver) == 0
+    error_message = "The security alert goes by email only: never to ntfy, whose topic the app itself can read."
+  }
+
+  assert {
+    condition     = one(azurerm_monitor_scheduled_query_rules_alert_v2.token_vault_read.action).action_groups == tolist([azurerm_monitor_action_group.security_email[0].id])
+    error_message = "The token-vault alert must use the email action group."
+  }
+}
+
+run "rejects_an_alert_email_that_is_not_an_address" {
+  command = plan
+
+  variables {
+    security_alert_email = "not an email"
+  }
+
+  expect_failures = [var.security_alert_email]
+}

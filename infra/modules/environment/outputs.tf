@@ -75,6 +75,7 @@ output "settings" {
     token_vault_purge_protection = azurerm_key_vault.tokens.purge_protection_enabled
     plaid_environment            = azurerm_function_app_flex_consumption.api.app_settings["PLAID_ENV"]
     api_allowed_origins          = azapi_resource_action.api_cors.body.properties.cors.allowedOrigins
+    security_alert_emailed       = length(azurerm_monitor_action_group.security_email) == 1
   }
 }
 
