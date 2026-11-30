@@ -81,23 +81,10 @@ jobs:
       - uses: ./.github/actions/build-kitchen
 
       # The migrator, packaged here so the deploy job never runs pnpm install or a build
-      # next to Prod's OIDC token (card SEC2): compiled code, migrations and production
-      # dependencies (mssql) only, in a flat node_modules like the API's.
-      - name: Package the migrator
-        run: pnpm --filter @kitchen/db deploy --prod --config.node-linker=hoisted build/db
-
-      # Catches a broken migrator here, before the deploy job signs in. Run with no server
-      # named, it loads every module (mssql included) and stops before connecting.
-      - name: Check the migrator
-        run: |
-          set -uo pipefail
-          for f in dist/cli.js node_modules/mssql/package.json; do
-            [ -f "build/db/$f" ] || { echo "::error::The migrator has no $f"; exit 1; }
-          done
-          ls build/db/migrations/*.sql > /dev/null || { echo "::error::The migrator has no migrations"; exit 1; }
-          out=$(env -u SQL_SERVER -u SQL_DATABASE node build/db/dist/cli.js 2>&1)
-          grep -qF "Set SQL_SERVER and SQL_DATABASE." <<< "$out" || { echo "$out"; echo "::error::The migrator doesn't start"; exit 1; }
-          echo "Migrator looks complete: $(ls build/db/migrations/*.sql | wc -l) migrations"
+      # next to Prod's OIDC token (card SEC2). The check catches a broken one before the
+      # deploy job signs in. The pull request workflow runs the same script.
+      - name: Package and check the migrator
+        run: bash .github/scripts/package-migrator.sh
 
       - id: artifact
         run: echo "name=kitchen-prod-build-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"

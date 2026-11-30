@@ -73,6 +73,23 @@ jobs:
           TURBO_CACHE_DIR: .turbo/cache
           KITCHEN_TEST_SQL: Server=localhost,1433;User Id=sa;Password=Kitchen_Test_1!;TrustServerCertificate=true
 
+  migrator:
+    name: Prod's migrator packages and starts
+    runs-on: ubuntu-latest
+    # Card SEC2: Deploy Prod's build job packages and checks the migrator, but that workflow
+    # never runs on a pull request. This runs the same build and the same script. No SQL
+    # Server, no environment and no id-token: it signs in to nothing and uploads nothing.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check script tests
+        run: bash .github/scripts/tests/check-migrator.test.sh
+
+      - uses: ./.github/actions/build-kitchen
+
+      - name: Package and check the migrator
+        run: bash .github/scripts/package-migrator.sh
+
   warehouse:
     name: dbt build against fixtures
     runs-on: ubuntu-latest
