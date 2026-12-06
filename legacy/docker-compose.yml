@@ -55,7 +55,7 @@ services:
 
   # Budget and bank transactions (bank sync comes from the bridge below).
   actual:
-    image: actualbudget/actual-server:26.11.0
+    image: actualbudget/actual-server:26.12.0
     container_name: actual
     restart: always
     ports:
