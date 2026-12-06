@@ -27,10 +27,10 @@
     "import:sample-money": "pnpm run build && node dist/import-sample-money.js"
   },
   "dependencies": {
-    "mssql": "12.8.1"
+    "mssql": "12.8.4"
   },
   "devDependencies": {
-    "@types/mssql": "12.3.1",
+    "@types/mssql": "12.3.2",
     "@types/node": "26.6.11"
   },
   "files": [
