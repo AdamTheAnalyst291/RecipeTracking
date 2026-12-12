@@ -80,7 +80,7 @@ Set `environments = ["dev", "uat", "prod"]` in `terraform.tfvars`, apply again, 
 - **API:** a Linux Functions app on Flex Consumption (Node 24) with a system-assigned managed identity. It reaches its own storage account (deployment package and host state) with that identity, not a key, and allows calls from the web app's address (plus `http://localhost:5173` in Dev).
 - **Key Vault** with Azure RBAC. The API's identity has Key Vault Secrets User, so it can read secrets and nothing else, and finds the vault through its `KITCHEN_KEY_VAULT_URI` app setting. Terraform never sees secret values.
 - **Token vault**, a second Key Vault with Azure RBAC that holds only the Plaid access tokens (card $2). The API's identity has Key Vault Secrets Officer on it, and only on it, so connecting a bank can store its token without the API ever being able to write the main vault. The API finds it through `KITCHEN_TOKEN_VAULT_NAME`.
-- **Azure SQL:** a server that accepts Microsoft Entra sign-in only, with the environment's deploy identity (`kitchen-github-<env>`) as its admin so the pipeline can run migrations, and a firewall that lets in Azure services only. Its database uses the free offer and pauses for the rest of the month instead of billing when the free allowance runs out. The API finds it through its `SQL_SERVER` and `SQL_DATABASE` app settings and signs in with its managed identity. That identity is a database user with read and write access to the data (`db_datareader` and `db_datawriter`, nothing more), which the migration step creates after each migration from the identity's client ID (the `function_app_client_id` output).
+- **Azure SQL:** a server that accepts Microsoft Entra sign-in only, with the environment's deploy identity (`kitchen-github-<env>`) as its admin so the pipeline can run migrations, and a firewall that lets in Azure services only, plus, for the length of one job, the GitHub runner of a job that connects (see "Runner firewall rules"). Its database uses the free offer and pauses for the rest of the month instead of billing when the free allowance runs out. The API finds it through its `SQL_SERVER` and `SQL_DATABASE` app settings and signs in with its managed identity. That identity is a database user with read and write access to the data (`db_datareader` and `db_datawriter`, nothing more), which the migration step creates after each migration from the identity's client ID (the `function_app_client_id` output).
 - **Logs:** a Log Analytics workspace (pay-as-you-go, 30 days' retention) and a workspace-based Application Insights resource, `appi-kitchen-<env>-<suffix>`, which the API's logs and request traces go to. Both cap ingestion at 0.05 GB a day, about 1.5 GB a month per environment, so Dev and Prod together stay inside the 5 GB a month that's free. To read the logs, open the Application Insights resource in the portal and choose **Logs** (for example `traces | where severityLevel >= 3 | order by timestamp desc`) or **Failures**.
 - **Key Vault audit:** both vaults send their `AuditEvent` log (every secret read and write, who made it and from where, allowed or refused) to the Log Analytics workspace, and an alert rule, `alert-kitchen-<env>-token-vault-read`, fires on any token-vault `SecretGet` or `SecretBackup` (both return the value) by anyone other than the API's identity, including you. See "Key Vault audit".
 - **Database exports** (Prod only, `database_exports`): a storage account (Terraform refuses to destroy it) `stkitchenbak<env><suffix>` with Entra sign-in only, blob versioning, 30-day soft delete and a private `database-exports` container, where the weekly export writes. See "Backups".
@@ -478,7 +478,7 @@ dbt builds the `marts` schema inside each environment's app database every night
 - own the `marts` schema and create tables and views there, and nowhere else (`packages/db/sql/warehouse-builder.sql`, granted by the Deploy Dev migration step)
 - read the one Key Vault secret `ntfy-topic`, for the failure alert. The role is scoped to that secret, not the vault.
 
-It has no Azure role on the subscription, the resource group or the SQL server, and it can't deploy anything. Only Dev has one for now. Prod comes later: add `"prod"` to `warehouse_environments` in `infra/bootstrap/main.tf` and to the workflow's matrix, then wire Deploy Prod the way Deploy Dev is wired.
+It has no Azure role on the subscription or the resource group, and on the SQL server only the custom role that adds and removes firewall rules (see "Runner firewall rules"). It can't deploy anything. Only Dev has one for now. Prod comes later: add `"prod"` to `warehouse_environments` in `infra/bootstrap/main.tf` and to the workflow's matrix, then wire Deploy Prod the way Deploy Dev is wired.
 
 ### Turn it on (one time)
 
@@ -499,7 +499,7 @@ After the W1 pull request is merged:
 
    `configure-github.sh` then:
    - creates the `dev-warehouse` environment, with no reviewer and `main` only
-   - sets that environment's `AZURE_CLIENT_ID` and `AZURE_TENANT_ID`
+   - sets that environment's `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (the last for its runner's firewall rule, card F7)
    - sets `AZURE_WAREHOUSE_PRINCIPAL_ID` and `AZURE_WAREHOUSE_CLIENT_ID` on `dev`
 
    In **Settings → Environments → dev-warehouse**, check that "Deployment branches and tags" shows `main` only and there are no required reviewers.
@@ -519,12 +519,28 @@ After the W1 pull request is merged:
 
 The build wakes the free-tier database every night and uses some of its monthly vCore allowance (ADR-28, "Consequences"). Keep an eye on it in the portal (the database, **Compute utilization**) as data grows.
 
+## Runner firewall rules
+
+The SQL servers let in Azure services only (the `AllowAzureServices` rule, `0.0.0.0`, which the API needs). GitHub-hosted runners are usually on Azure, but not always: on 2026-11-30 Deploy Dev's migration got a runner at `3.41.210.73` and was refused (card F7). So every job that connects to Azure SQL (Deploy Dev's and Deploy Prod's migrations, Backup Prod, Warehouse nightly) runs `infra/scripts/sql-firewall.sh`:
+
+- **`open`**, before connecting: deletes any `gh-*` rule more than 6 hours old (left by a cancelled run; a GitHub-hosted job can't run longer than 6 hours, so its job has ended), finds the runner's public IPv4 address (api.ipify.org, then checkip.amazonaws.com), refuses anything that isn't a public IPv4 address, and adds the rule `gh-<run id>-<attempt>-<unix time>` for that one address.
+- **`retry --`** runs the connecting command again, every 30 seconds for up to 5 minutes, while the server still refuses the runner ("is not allowed to access the server"), because a new rule can take a few minutes to apply. Backup Prod's export already retries four times a minute apart, so it isn't wrapped.
+- **`close`**, in an `always()` step: removes the run's rule, even when the job failed. It passes if the rule was never created.
+
+The deploy identities can manage firewall rules as Contributor. `kitchen-github-prod-backup` and `kitchen-github-dev-warehouse` get a custom role, **Kitchen SQL firewall rules** (read, add and delete firewall rules, nothing else), which the bootstrap defines and the environment's Terraform assigns on that environment's SQL server only. That's why it is one of the roles the deploy identities may grant (ADR-34).
+
+To check that no run left a rule behind (each command lists the rule names; only `AllowAzureServices` should be there):
+
+```bash
+for env in dev prod; do az sql server firewall-rule list -g rg-kitchen-$env -s "$(az sql server list -g rg-kitchen-$env --query "[0].name" -o tsv)" --query "[].name" -o tsv; done
+```
+
 ## Pipeline
 
 Five workflows. All of them sign in to Azure with OIDC, as the environment's deploy identity or (Backup Prod, Warehouse nightly) an identity of their own, so no Azure key or secret exists in GitHub.
 
 - **`Infrastructure`** runs when a change touches `infra/` or the workflow itself.
-  - Pull requests and pushes to `main`: `terraform fmt`, `validate` on every root, the bootstrap's, module's and Prod root's tests (`terraform test` with mocked providers, so no Azure sign-in), and the API deploy and export scripts' tests (fake `az`, `curl` and `sqlpackage`). Prod is never planned on a pull request.
+  - Pull requests and pushes to `main`: `terraform fmt`, `validate` on every root, the bootstrap's, module's and Prod root's tests (`terraform test` with mocked providers, so no Azure sign-in), and the API deploy, export and SQL firewall scripts' tests (fake `az`, `curl` and `sqlpackage`). Prod is never planned on a pull request.
   - The same events also run the export for real. SqlPackage exports a test database from a throwaway SQL Server, signed in with only the backup reader's grants; the export is imported into a scratch database and compared with the original. Only blob storage is faked, and nothing signs in to Azure.
   - Pull requests from branches in this repository: a Dev `terraform plan`, shown in the job's summary. It never applies.
 - **`Deploy Dev`** runs when a change touches `apps/`, `packages/`, the environment Terraform, the root build files or the workflow itself. It can also be started by hand on `main`.
