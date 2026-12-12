@@ -36,7 +36,9 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 - When Adam says **"run the board"**, the parent starts a child for each startable `Claude can do` card, oldest milestone first, and starts the next one after each merge. It stops when nothing is startable or everything left needs Adam, and reports what's waiting on him. Nothing runs on a schedule.
 - At most two children run at once, each on its own files.
 - Each child runs locally in its own git worktree, branched from the latest `main`, with a fresh context. The brief gives the card URL and lists the steps below.
-- Models: the parent uses Claude Opus 5.5. Children use Claude Sonnet 5.5, or Claude Opus 5.5 when the parent judges the card needs it (auth, money, infra). Subagents use Claude Haiku 5.5 or Claude Sonnet 5.5.
+- Models (ADR-29, refined by the T1 advisor ADR): the parent uses Claude Opus 5.5. Children run on Claude Sonnet 5.5 as executor, or on Claude Opus 5.5 when the parent judges the card needs it (auth, money, infra). The parent sets this with `start_session`'s `model`. Every session also has Claude Opus 5.5 as its advisor. The advisor comes from `advisorModel` in the committed `.claude/settings.json`, so the parent sets nothing for it. Subagents use Claude Haiku 5.5 or Claude Sonnet 5.5 and inherit the advisor; their briefs say to consult it only when truly stuck.
+- Each child's brief says to consult the advisor before a design choice, before anything touching security or money correctness, and before reporting the PR done. Nothing else forces or caps advisor calls.
+- To turn the advisor off, remove `advisorModel` from `.claude/settings.json`. To turn it off on one machine only, set `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`.
 
 ### How a child builds a card
 
