@@ -91,7 +91,15 @@ resource "azurerm_function_app_flex_consumption" "api" {
   }
 
   app_settings = {
+    # The host's own storage (timer locks, host keys), reached with the app's identity (card $7).
+    # azurerm 4.81 also writes AzureWebJobsStorage as a connection string with an empty
+    # AccountKey (hashicorp/terraform-provider-azurerm#33211). The host reads that first, fails
+    # with AuthenticationFailed and never schedules a timer, while HTTP functions keep working.
+    # An empty value here replaces the provider's string. The provider hides this key when it
+    # reads the app back, so every plan shows it being added again: that diff is expected.
+    AzureWebJobsStorage              = ""
     AzureWebJobsStorage__accountName = azurerm_storage_account.functions.name
+    AzureWebJobsStorage__credential  = "managedidentity"
     KITCHEN_ENVIRONMENT              = var.environment
     # Where the API reads its secrets (Plaid and others), with its managed identity.
     KITCHEN_KEY_VAULT_URI = azurerm_key_vault.this.vault_uri
@@ -343,6 +351,70 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "token_vault_read" {
     time_aggregation_method = "Count"
     operator                = "GreaterThan"
     threshold               = 0
+
+    failing_periods {
+      minimum_failing_periods_to_trigger_alert = 1
+      number_of_evaluation_periods             = 1
+    }
+  }
+
+  dynamic "action" {
+    for_each = azurerm_monitor_action_group.security_email
+    content {
+      action_groups = [action.value.id]
+    }
+  }
+}
+
+# --- Timer watchdog (card $7) ------------------------------------------------------
+# A timer that never runs sends no ntfy alert, so a stopped daily timer went unnoticed for two
+# weeks. This rule doesn't depend on the app: once an hour it asks Application Insights for a
+# successful run of each daily timer in the last 26 hours (a day plus slack) and emails, through
+# the security action group, the timers that have none. The weekly receiptReminder isn't
+# covered: a log alert can look back at most two days. Stateful, so it emails once when a timer
+# stops and once when it runs again. If the workspace's daily cap is hit, runs aren't logged
+# and the watchdog fires too, which is worth knowing as well.
+# Cost: one log alert rule at an hourly frequency, about $0.50 a month at Azure's list price.
+
+locals {
+  daily_timers = ["bankSync", "pantrySnapshot"]
+}
+
+resource "azurerm_monitor_scheduled_query_rules_alert_v2" "timers_stopped" {
+  name                 = "alert-kitchen-${var.environment}-timers-stopped"
+  display_name         = "Kitchen ${var.environment}: a daily timer hasn't run for 26 hours"
+  description          = "No successful run of a daily timer (${join(", ", local.daily_timers)}) in ${azurerm_application_insights.api.name} for 26 hours. Bank transactions or pantry snapshots are going stale. Look for the host's storage errors in Application Insights (infra/README.md, \"Timer watchdog\")."
+  resource_group_name  = var.resource_group_name
+  location             = var.location
+  scopes               = [azurerm_application_insights.api.id]
+  severity             = 2
+  evaluation_frequency = "PT1H"
+  # The longest window allowed; the query itself looks back 26 hours.
+  window_duration         = "P2D"
+  auto_mitigation_enabled = true
+  tags                    = local.tags
+
+  criteria {
+    query                   = <<-KQL
+      datatable(Timer: string) [${join(", ", [for t in local.daily_timers : "\"${t}\""])}]
+      | join kind=leftouter (
+          requests
+          | where timestamp > ago(26h)
+          | where success == true
+          | summarize Runs = count() by Timer = name
+        ) on Timer
+      | where isnull(Runs)
+      | project Timer
+    KQL
+    time_aggregation_method = "Count"
+    operator                = "GreaterThan"
+    threshold               = 0
+
+    dimension {
+      name     = "Timer"
+      operator = "Include"
+      values   = ["*"]
+    }
 
     failing_periods {
       minimum_failing_periods_to_trigger_alert = 1
