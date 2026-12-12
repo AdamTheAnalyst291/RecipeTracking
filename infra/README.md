@@ -141,6 +141,26 @@ The API's reads show its managed identity's object ID (the `function_app_princip
 - As Contributor on its resource group, a deploy identity could change a vault's settings, or delete the diagnostic settings or the alert rule. The subscription's Activity Log (portal: **Monitor → Activity log**, 90 days, free) records who did that.
 - The API still has Key Vault Secrets Officer on the token vault, which also allows list, delete and purge. A custom role with only get, set and read metadata (audit finding H7) is a follow-up card. Its role definition has to come from the bootstrap, and merges deploy Dev before you re-apply the bootstrap, so it needs a two-step rollout.
 
+## Timer watchdog
+
+Card $7. The API's daily timers (`bankSync` at 11:00 UTC, `pantrySnapshot` at 00:05 UTC) need the Functions host's own storage (`stkitchen<env><suffix>`) for their locks. The host signs in to it with the app's managed identity (`AzureWebJobsStorage__accountName` and `__credential`). If it can't, HTTP functions such as **Sync now** still work but no timer is ever scheduled, and nothing sends an ntfy alert, because the code that would send one never runs. Application Insights then shows `Unable to access AzureWebJobsStorage` (`AuthenticationFailed`) every 30 seconds and a `NoOpListener` for each timer.
+
+**Why `AzureWebJobsStorage = ""`:** azurerm 4.81 also writes `AzureWebJobsStorage` as a connection string with an empty account key ([hashicorp/terraform-provider-azurerm#33211](https://github.com/hashicorp/terraform-provider-azurerm/issues/33211)). It does that when it creates the app and whenever `site_config` changes. The host reads that string before the identity settings, so the empty value in `app_settings` is what replaces it. The provider leaves that key out when it reads the app back, so **every plan shows `+ "AzureWebJobsStorage" = ""`**, and each apply rewrites it. That diff is expected. Remove the setting only once the provider is fixed and a plan comes back clean without it.
+
+**The watchdog:** the rule `alert-kitchen-<env>-timers-stopped` runs once an hour against the environment's Application Insights. It fires when either daily timer has no successful run (a row in `requests` with `success == true`) in the last 26 hours. It emails through the same action group as the Key Vault audit alert (`KITCHEN_SECURITY_ALERT_EMAIL`), never ntfy. It fires once per timer, and sends a "resolved" email once the timer runs again. It watches that a timer *runs*: a `bankSync` run where one bank fails still counts as a run, and that bank's failure goes to ntfy as before. If the workspace's daily cap stops ingestion, runs aren't logged and it fires too. Request telemetry is kept out of sampling (`apps/api/host.json`), so a run is never sampled away. The weekly `receiptReminder` isn't covered, because a log alert looks back at most two days. Cost: about $0.50 a month per environment, $1 for both (one log alert rule, hourly; Azure's list price for a log alert at 15 minutes or slower).
+
+**Check the timers by hand:** open the environment's Application Insights, choose **Logs**, and run:
+
+```kusto
+requests
+| where timestamp > ago(3d)
+| where name in ("bankSync", "pantrySnapshot")
+| project timestamp, name, success, resultCode, duration
+| order by timestamp desc
+```
+
+**Test the watchdog:** the first deploy with this rule is its test. No timer has run since late November, and none can run before its next scheduled time (00:05 or 11:00 UTC), so within the hour after the deploy the rule fires and emails once per timer, on Dev and on Prod. Each alert resolves, with a second email, after that timer's first scheduled run, which is also the proof that the host fix works. To test it again later, disable the Functions app's timer (portal: the function's **Disable**) for a day, or lower the 26 hours in the rule's query by hand in the portal and put it back afterwards.
+
 ## Sign-in (one time per environment)
 
 The web app signs in with Microsoft Entra through MSAL, and every API function except `/api/health` checks the Entra access token the web app sends. A token must come from this tenant, be issued for the environment's app registration with the `access_as_user` scope, and belong to a household member. It must also have been asked for by the right app (its `azp`, card SEC5): the web app's own registration for every route except `/api/mcp`, and Claude's connector registration `kitchen-claude-<env>` (`KITCHEN_MCP_CLIENT_ID`, [docs/mcp-connector.md](../docs/mcp-connector.md)) for `/api/mcp` only. Anyone else gets 401 (no token or a bad one) or 403 (signed in, but not in the household, or through another app). Static Web Apps' built-in sign-in isn't used: on the Free plan the API is a separate Functions app that never sees it.

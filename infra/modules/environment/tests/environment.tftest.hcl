@@ -16,6 +16,13 @@ mock_provider "azurerm" {
       primary_blob_endpoint = "https://stkitchendevabc123.blob.core.windows.net/"
     }
   }
+
+  # The timer watchdog's scope must parse as a resource ID, even where a run overrides other values.
+  mock_resource "azurerm_application_insights" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Insights/components/appi"
+    }
+  }
 }
 
 mock_provider "azapi" {
@@ -219,7 +226,10 @@ run "api_logs_go_to_application_insights_with_a_small_daily_cap" {
   override_resource {
     target          = azurerm_application_insights.api
     override_during = plan
-    values          = { connection_string = "InstrumentationKey=00000000-0000-0000-0000-000000000008" }
+    values = {
+      id                = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Insights/components/appi"
+      connection_string = "InstrumentationKey=00000000-0000-0000-0000-000000000008"
+    }
   }
   override_resource {
     target          = azurerm_log_analytics_workspace.this
@@ -748,6 +758,138 @@ run "rejects_an_alert_email_that_is_not_an_address" {
   }
 
   expect_failures = [var.security_alert_email]
+}
+
+# --- Timers (card $7) -----------------------------------------------------------
+
+run "api_host_storage_signs_in_with_the_identity_never_a_key" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_storage_account.functions
+    override_during = plan
+    values = {
+      id                    = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Storage/storageAccounts/stkitchendevabc123"
+      primary_blob_endpoint = "https://stkitchendevabc123.blob.core.windows.net/"
+    }
+  }
+
+  # azurerm 4.81 writes AzureWebJobsStorage as a connection string with an empty AccountKey
+  # (hashicorp/terraform-provider-azurerm#33211). The host reads that before the identity
+  # settings, can't authenticate, and never schedules a timer. An empty value overrides it.
+  assert {
+    condition     = azurerm_function_app_flex_consumption.api.app_settings["AzureWebJobsStorage"] == ""
+    error_message = "AzureWebJobsStorage must be set to empty, so the provider's key-based string never reaches the host."
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.api.app_settings["AzureWebJobsStorage__accountName"] == azurerm_storage_account.functions.name
+    error_message = "The host must find its storage account by name, to sign in with its identity."
+  }
+
+  assert {
+    condition     = azurerm_function_app_flex_consumption.api.app_settings["AzureWebJobsStorage__credential"] == "managedidentity"
+    error_message = "The host must sign in to its storage with its managed identity."
+  }
+
+  assert {
+    condition     = !contains(keys(azurerm_function_app_flex_consumption.api.app_settings), "AzureWebJobsStorage__clientId")
+    error_message = "No clientId: the host uses the system-assigned identity, which holds the storage role."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.api_storage.role_definition_name == "Storage Blob Data Owner" && azurerm_role_assignment.api_storage.scope == azurerm_storage_account.functions.id
+    error_message = "The API's identity needs Storage Blob Data Owner on its host storage, for host keys and the timers' locks."
+  }
+}
+
+run "an_alert_fires_when_a_daily_timer_has_not_run_for_26_hours" {
+  command = plan
+
+  # Makes the ID known at plan time, so the scope can be compared.
+  override_resource {
+    target          = azurerm_application_insights.api
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Insights/components/appi" }
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.scopes == tolist([azurerm_application_insights.api.id])
+    error_message = "The watchdog must query this environment's Application Insights, where the timers' runs are logged."
+  }
+
+  assert {
+    condition = alltrue([
+      for timer in ["\"bankSync\"", "\"pantrySnapshot\""] :
+      strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).query, timer)
+    ])
+    error_message = "The watchdog must cover the daily timers: bankSync and pantrySnapshot."
+  }
+
+  assert {
+    condition = (
+      strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).query, "ago(26h)") &&
+      strcontains(one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).query, "success == true")
+    )
+    error_message = "The watchdog must look for a successful run in the last 26 hours."
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.window_duration == "P2D"
+    error_message = "The query window must cover the 26 hours the query looks back (P2D is the nearest allowed window)."
+  }
+
+  assert {
+    condition = (
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).operator == "GreaterThan" &&
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).threshold == 0 &&
+      one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).time_aggregation_method == "Count"
+    )
+    error_message = "One timer without a successful run must be enough to fire the watchdog."
+  }
+
+  assert {
+    condition     = one(one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.criteria).dimension).name == "Timer"
+    error_message = "The email must say which timer stopped."
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.evaluation_frequency == "PT1H"
+    error_message = "Once an hour is enough for a daily timer, and costs the same as the cheapest log alert."
+  }
+
+  assert {
+    condition     = azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.auto_mitigation_enabled
+    error_message = "The watchdog must resolve itself once the timer runs again, so it emails once rather than every hour."
+  }
+}
+
+run "the_watchdog_emails_nobody_until_an_address_is_set" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.action) == 0
+    error_message = "Without an alert email the watchdog still exists, but nothing is emailed."
+  }
+}
+
+run "the_watchdog_emails_through_the_security_action_group" {
+  command = plan
+
+  variables {
+    security_alert_email = "alerts@example.com"
+  }
+
+  override_resource {
+    target          = azurerm_monitor_action_group.security_email
+    override_during = plan
+    values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Insights/actionGroups/ag" }
+  }
+
+  assert {
+    condition     = one(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.action).action_groups == tolist([azurerm_monitor_action_group.security_email[0].id])
+    error_message = "The watchdog must email through the action group, never ntfy: a stopped timer is the very thing that sends no ntfy alert."
+  }
 }
 
 # --- SQL firewall rules for scheduled jobs (card F7) ------------------------------
