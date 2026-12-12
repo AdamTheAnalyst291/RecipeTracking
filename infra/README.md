@@ -147,7 +147,7 @@ Card $7. The API's daily timers (`bankSync` at 11:00 UTC, `pantrySnapshot` at 00
 
 **Why `AzureWebJobsStorage = ""`:** azurerm 4.81 also writes `AzureWebJobsStorage` as a connection string with an empty account key ([hashicorp/terraform-provider-azurerm#33211](https://github.com/hashicorp/terraform-provider-azurerm/issues/33211)). It does that when it creates the app and whenever `site_config` changes. The host reads that string before the identity settings, so the empty value in `app_settings` is what replaces it. The provider leaves that key out when it reads the app back, so **every plan shows `+ "AzureWebJobsStorage" = ""`**, and each apply rewrites it. That diff is expected. Remove the setting only once the provider is fixed and a plan comes back clean without it.
 
-**The watchdog:** the rule `alert-kitchen-<env>-timers-stopped` runs once an hour against the environment's Application Insights. It fires when either daily timer has no successful run (a row in `requests` with `success == true`) in the last 26 hours. It emails through the same action group as the Key Vault audit alert (`KITCHEN_SECURITY_ALERT_EMAIL`), never ntfy. It fires once per timer, and sends a "resolved" email once the timer runs again. If the workspace's daily cap stops ingestion, runs aren't logged and it fires too. The weekly `receiptReminder` isn't covered, because a log alert looks back at most two days. Cost: about $0.50 a month per environment (one log alert rule, hourly, at Azure's list price).
+**The watchdog:** the rule `alert-kitchen-<env>-timers-stopped` runs once an hour against the environment's Application Insights. It fires when either daily timer has no successful run (a row in `requests` with `success == true`) in the last 26 hours. It emails through the same action group as the Key Vault audit alert (`KITCHEN_SECURITY_ALERT_EMAIL`), never ntfy. It fires once per timer, and sends a "resolved" email once the timer runs again. It watches that a timer *runs*: a `bankSync` run where one bank fails still counts as a run, and that bank's failure goes to ntfy as before. If the workspace's daily cap stops ingestion, runs aren't logged and it fires too. Request telemetry is kept out of sampling (`apps/api/host.json`), so a run is never sampled away. The weekly `receiptReminder` isn't covered, because a log alert looks back at most two days. Cost: about $0.50 a month per environment, $1 for both (one log alert rule, hourly; Azure's list price for a log alert at 15 minutes or slower).
 
 **Check the timers by hand:** open the environment's Application Insights, choose **Logs**, and run:
 
@@ -159,7 +159,7 @@ requests
 | order by timestamp desc
 ```
 
-**Test the watchdog:** right after the first deploy with this rule, Dev's timers haven't run for more than 26 hours, so it fires within the hour and emails once per timer. It resolves after each timer's next run.
+**Test the watchdog:** the first deploy with this rule is its test. No timer has run since late November, and none can run before its next scheduled time (00:05 or 11:00 UTC), so within the hour after the deploy the rule fires and emails once per timer, on Dev and on Prod. Each alert resolves, with a second email, after that timer's first scheduled run, which is also the proof that the host fix works. To test it again later, disable the Functions app's timer (portal: the function's **Disable**) for a day, or lower the 26 hours in the rule's query by hand in the portal and put it back afterwards.
 
 ## Sign-in (one time per environment)
 

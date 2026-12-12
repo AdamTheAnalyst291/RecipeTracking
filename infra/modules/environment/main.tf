@@ -373,7 +373,8 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "token_vault_read" {
 # the security action group, the timers that have none. The weekly receiptReminder isn't
 # covered: a log alert can look back at most two days. Stateful, so it emails once when a timer
 # stops and once when it runs again. If the workspace's daily cap is hit, runs aren't logged
-# and the watchdog fires too, which is worth knowing as well.
+# and the watchdog fires too, which is worth knowing as well. Request telemetry is kept out of
+# sampling (apps/api/host.json), so a run is never sampled away.
 # Cost: one log alert rule at an hourly frequency, about $0.50 a month at Azure's list price.
 
 locals {

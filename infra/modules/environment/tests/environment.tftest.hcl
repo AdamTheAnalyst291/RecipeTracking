@@ -803,9 +803,10 @@ run "api_host_storage_signs_in_with_the_identity_never_a_key" {
   }
 }
 
-run "an_email_goes_out_when_a_daily_timer_has_not_run_for_26_hours" {
+run "an_alert_fires_when_a_daily_timer_has_not_run_for_26_hours" {
   command = plan
 
+  # Makes the ID known at plan time, so the scope can be compared.
   override_resource {
     target          = azurerm_application_insights.api
     override_during = plan
@@ -861,6 +862,10 @@ run "an_email_goes_out_when_a_daily_timer_has_not_run_for_26_hours" {
     condition     = azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.auto_mitigation_enabled
     error_message = "The watchdog must resolve itself once the timer runs again, so it emails once rather than every hour."
   }
+}
+
+run "the_watchdog_emails_nobody_until_an_address_is_set" {
+  command = plan
 
   assert {
     condition     = length(azurerm_monitor_scheduled_query_rules_alert_v2.timers_stopped.action) == 0
