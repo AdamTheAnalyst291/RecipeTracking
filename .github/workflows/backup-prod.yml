@@ -12,7 +12,8 @@ name: Backup Prod
 # Prod database (db_datareader and VIEW DEFINITION, nothing else) and add, read and delete
 # blobs in the export container. It can't change any Azure resource, deploy anything,
 # write to the database, or delete the versions and soft-deleted copies that keep pruned
-# exports for 30 days.
+# exports for 30 days. Its one Azure role lets it add and remove firewall rules on the Prod
+# SQL server, so the job can let its own runner in (card F7).
 #
 # The repository is public (ADR-30). No pull request runs this; only the schedule and
 # people with write access can start it, and only on main.
@@ -38,6 +39,11 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC sign-in to Azure as kitchen-github-prod-backup
+    env:
+      # Where infra/scripts/sql-firewall.sh adds and removes this runner's rule (card F7).
+      SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
+      SQL_RESOURCE_GROUP: rg-kitchen-prod
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - name: Check that the backup is set up
         env:
@@ -63,6 +69,15 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # The server lets in only Azure services, and GitHub's runners aren't always on Azure
+      # (card F7). Adds a rule for this runner's IP, named for the run, after deleting gh-*
+      # rules a cancelled run left behind. kitchen-github-prod-backup may do this on the Prod
+      # SQL server only (the custom role Kitchen SQL firewall rules, infra/bootstrap).
+      - name: Let this runner through the SQL firewall
+        run: bash infra/scripts/sql-firewall.sh open
+
+      # The script already tries the export 4 times a minute apart (the database wakes
+      # slowly), which also covers a new firewall rule that isn't in force yet.
       - name: Export, upload and keep the newest 8
         env:
           SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
@@ -72,3 +87,9 @@ jobs:
           BACKUP_KEEP: "8"
           SQLPACKAGE: dotnet tool run sqlpackage
         run: infra/scripts/export-database.sh
+
+      # Even when the export fails. Skipped if the open step never got as far as naming a
+      # rule; the script also passes if the rule was never created.
+      - name: Close the SQL firewall again
+        if: always() && env.SQL_FIREWALL_RULE != ''
+        run: bash infra/scripts/sql-firewall.sh close

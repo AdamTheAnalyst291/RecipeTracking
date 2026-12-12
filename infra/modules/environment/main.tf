@@ -460,6 +460,26 @@ resource "azurerm_mssql_firewall_rule" "azure_services" {
   end_ip_address   = "0.0.0.0"
 }
 
+# GitHub-hosted runners aren't always on Azure, so every job that connects adds a rule for
+# its own runner's IP, gh-<run>-<attempt>-<time>, and removes it when it ends
+# (infra/scripts/sql-firewall.sh, card F7). The deploy identities can as Contributor. The
+# backup and warehouse identities get the bootstrap's custom role, which can only read,
+# add and delete firewall rules, on this server only.
+resource "azurerm_role_assignment" "sql_firewall_rules" {
+  for_each = {
+    for job, id in {
+      backup    = var.backup_identity_object_id
+      warehouse = var.warehouse_identity_object_id
+    } : job => id if id != ""
+  }
+
+  scope = azurerm_mssql_server.this.id
+  # Kitchen SQL firewall rules, defined in infra/bootstrap with this fixed ID.
+  role_definition_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/336c2321-6f7f-4c93-9fad-8bb6cc4fc095"
+  principal_id       = each.value
+  principal_type     = "ServicePrincipal"
+}
+
 # azurerm has no setting for the free offer, so the database is created through the
 # ARM API directly. The free-limit behaviour is fixed at creation: AutoPause pauses
 # the database for the rest of the month instead of billing.

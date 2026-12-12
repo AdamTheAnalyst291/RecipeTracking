@@ -8,7 +8,8 @@ name: Warehouse nightly
 # the dev/prod deploy environments or their identities. It runs in <env>-warehouse, which
 # allows main only and has no reviewer, as kitchen-github-<env>-warehouse. That identity
 # can read the app's tables and build only in marts (packages/db/sql/warehouse-builder.sql),
-# and read one Key Vault secret, ntfy-topic, for the failure alert. It has no other Azure role.
+# read one Key Vault secret, ntfy-topic, for the failure alert, and add and remove firewall
+# rules on its own SQL server, to let its runner in (card F7). It has no other Azure role.
 #
 # Dry run: on pull requests, and from "Run workflow" with dry_run ticked. It installs the
 # pinned dbt, parses the project for the Azure target, lists what would build, and shows
@@ -90,6 +91,8 @@ jobs:
     env:
       SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
       SQL_DATABASE: sqldb-kitchen-app
+      SQL_RESOURCE_GROUP: rg-kitchen-${{ matrix.environment }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       KEY_VAULT_NAME: ${{ vars.KITCHEN_KEY_VAULT_NAME }}
     steps:
       - name: Check that the warehouse build is set up
@@ -97,7 +100,7 @@ jobs:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
         run: |
-          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_TENANT_ID" ] || [ -z "$SQL_SERVER" ] || [ -z "$KEY_VAULT_NAME" ]; then
+          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_TENANT_ID" ] || [ -z "$AZURE_SUBSCRIPTION_ID" ] || [ -z "$SQL_SERVER" ] || [ -z "$KEY_VAULT_NAME" ]; then
             echo "::error::The ${{ matrix.environment }}-warehouse GitHub Environment or its variables are missing. See infra/README.md, \"Warehouse\"."
             exit 1
           fi
@@ -105,7 +108,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Signed in before anything else can fail, so the alert step below can read its topic.
-      # The identity has no role on the subscription, only on the database and one secret.
+      # The identity has no role on the subscription, only on the database, one secret and
+      # the SQL server's firewall rules; sql-firewall.sh names the subscription itself.
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -114,9 +118,23 @@ jobs:
 
       - uses: ./.github/actions/setup-dbt
 
+      # The server lets in only Azure services, and GitHub's runners aren't always on Azure
+      # (card F7). Adds a rule for this runner's IP, named for the run, after deleting gh-*
+      # rules a cancelled run left behind.
+      - name: Let this runner through the SQL firewall
+        run: bash infra/scripts/sql-firewall.sh open
+
+      # Tried again while the new firewall rule isn't in force yet, for up to 5 minutes. That
+      # refusal comes at sign-in, before dbt has built anything.
       - name: dbt build
         working-directory: warehouse
-        run: dbt build --profiles-dir . --target azure --no-version-check
+        run: bash ../infra/scripts/sql-firewall.sh retry -- dbt build --profiles-dir . --target azure --no-version-check
+
+      # Even when the build fails. Skipped if the open step never got as far as naming a
+      # rule; the script also passes if the rule was never created.
+      - name: Close the SQL firewall again
+        if: always() && env.SQL_FIREWALL_RULE != ''
+        run: bash infra/scripts/sql-firewall.sh close
 
       - name: Summarize the run
         if: always()

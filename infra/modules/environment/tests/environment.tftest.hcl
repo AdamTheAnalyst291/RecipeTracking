@@ -891,3 +891,57 @@ run "the_watchdog_emails_through_the_security_action_group" {
     error_message = "The watchdog must email through the action group, never ntfy: a stopped timer is the very thing that sends no ntfy alert."
   }
 }
+
+# --- SQL firewall rules for scheduled jobs (card F7) ------------------------------
+
+run "backup_and_warehouse_identities_may_manage_firewall_rules_on_this_sql_server_only" {
+  command = plan
+
+  variables {
+    backup_identity_object_id    = "00000000-0000-0000-0000-000000000006"
+    warehouse_identity_object_id = "00000000-0000-0000-0000-000000000008"
+  }
+
+  # The server's ID is only known after apply; give it one so the scope can be checked.
+  override_resource {
+    target          = azurerm_mssql_server.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Sql/servers/sql-kitchen-dev-abc123"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(azurerm_role_assignment.sql_firewall_rules)) == toset(["backup", "warehouse"])
+    error_message = "Both scheduled jobs' identities need to open the firewall for their runner."
+  }
+
+  assert {
+    condition     = alltrue([for a in azurerm_role_assignment.sql_firewall_rules : a.scope == "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev/providers/Microsoft.Sql/servers/sql-kitchen-dev-abc123"])
+    error_message = "The role is granted on the SQL server only, never the resource group."
+  }
+
+  assert {
+    condition     = alltrue([for a in azurerm_role_assignment.sql_firewall_rules : a.role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/336c2321-6f7f-4c93-9fad-8bb6cc4fc095"])
+    error_message = "The role is the bootstrap's Kitchen SQL firewall rules (infra/bootstrap), by its fixed ID."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.sql_firewall_rules["backup"].principal_id == "00000000-0000-0000-0000-000000000006" && azurerm_role_assignment.sql_firewall_rules["warehouse"].principal_id == "00000000-0000-0000-0000-000000000008"
+    error_message = "Each assignment goes to its own identity."
+  }
+
+  assert {
+    condition     = alltrue([for a in azurerm_role_assignment.sql_firewall_rules : a.principal_type == "ServicePrincipal"])
+    error_message = "The deploy identity may grant roles to service principals only (ADR-34)."
+  }
+}
+
+run "no_firewall_role_until_the_identities_exist" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_role_assignment.sql_firewall_rules) == 0
+    error_message = "Nothing is granted while the backup and warehouse identity IDs are empty."
+  }
+}
