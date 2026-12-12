@@ -67,6 +67,8 @@ jobs:
       # The deploy and export scripts against fake az, curl and sqlpackage.
       - run: bash infra/scripts/tests/deploy-api.test.sh
       - run: bash infra/scripts/tests/export-database.test.sh
+      # The SQL firewall rule each job adds for its runner and removes again (card F7).
+      - run: bash infra/scripts/tests/sql-firewall.test.sh
 
   export-test:
     name: Export and restore a test database

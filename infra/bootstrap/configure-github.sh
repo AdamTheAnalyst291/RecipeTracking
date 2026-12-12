@@ -73,6 +73,9 @@ for env in $(node -e 'console.log(Object.keys(JSON.parse(process.argv[1]).wareho
   fi
   gh variable set AZURE_CLIENT_ID --repo "$repo" --env "$env-warehouse" --body "$(warehouse_identity client_id)"
   gh variable set AZURE_TENANT_ID --repo "$repo" --env "$env-warehouse" --body "$tenant_id"
+  # Not for the sign-in (the identity has no subscription role), but for the firewall rule
+  # its job adds for its own runner (card F7, infra/scripts/sql-firewall.sh).
+  gh variable set AZURE_SUBSCRIPTION_ID --repo "$repo" --env "$env-warehouse" --body "$subscription_id"
 
   # For the deploy: Terraform lets this principal read the ntfy-topic secret, and the
   # migration step makes the client ID the database user that builds marts.

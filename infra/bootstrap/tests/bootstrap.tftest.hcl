@@ -302,15 +302,72 @@ run "deploy_identities_can_grant_roles_only_to_other_service_principals" {
   assert {
     condition = trimspace(replace(azurerm_role_assignment.deploy_role_assignments["dev"].condition, "/\\s+/", " ")) == join(" ", [
       "( ( !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'}) ) OR (",
-      "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7}",
+      "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7, 336c2321-6f7f-4c93-9fad-8bb6cc4fc095}",
       "AND @Request[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000d1}",
       "AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
       ") ) AND ( ( !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'}) ) OR (",
-      "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7}",
+      "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {b7e6dc6d-f1e8-4753-8033-0f276bb0955b, 4633458b-17de-408a-b874-0445c86b69e6, ba92f5b4-2d11-453d-a403-e96b0029c9fe, b86a8fe4-44ce-4948-aee5-eccb2c155cd7, 336c2321-6f7f-4c93-9fad-8bb6cc4fc095}",
       "AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAllValues:GuidNotEquals {00000000-0000-0000-0000-0000000000d1}",
       "AND @Resource[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}",
       ") )",
     ])
     error_message = "A role assignment write or delete must match an allowed role AND another principal AND a service principal."
+  }
+}
+
+# --- SQL firewall rules for scheduled jobs (card F7) ------------------------------
+
+run "a_custom_role_lets_a_job_add_and_remove_sql_firewall_rules_and_nothing_else" {
+  command = plan
+
+  assert {
+    condition     = azurerm_role_definition.sql_firewall_rules.name == "Kitchen SQL firewall rules"
+    error_message = "The role must be called Kitchen SQL firewall rules."
+  }
+
+  assert {
+    condition     = azurerm_role_definition.sql_firewall_rules.role_definition_id == "336c2321-6f7f-4c93-9fad-8bb6cc4fc095"
+    error_message = "The role keeps a fixed ID: the environment module assigns it by that ID, and the delegable roles list it."
+  }
+
+  assert {
+    condition = toset(one(azurerm_role_definition.sql_firewall_rules.permissions).actions) == toset([
+      "Microsoft.Sql/servers/firewallRules/read",
+      "Microsoft.Sql/servers/firewallRules/write",
+      "Microsoft.Sql/servers/firewallRules/delete",
+    ])
+    error_message = "The role may read, add and delete SQL firewall rules, and nothing else."
+  }
+
+  assert {
+    condition     = length(coalesce(one(azurerm_role_definition.sql_firewall_rules.permissions).data_actions, [])) == 0
+    error_message = "The role has no data actions."
+  }
+
+  assert {
+    condition     = azurerm_role_definition.sql_firewall_rules.scope == "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev"
+    error_message = "The role is defined under a kitchen resource group, never the whole subscription."
+  }
+
+  assert {
+    condition = toset(azurerm_role_definition.sql_firewall_rules.assignable_scopes) == toset([
+      "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-dev",
+      "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-kitchen-prod",
+    ])
+    error_message = "The role can be assigned only inside the kitchen's environment resource groups."
+  }
+}
+
+run "deploy_identities_may_grant_the_sql_firewall_role" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for e in ["dev", "prod"] : strcontains(azurerm_role_assignment.deploy_role_assignments[e].condition, "336c2321-6f7f-4c93-9fad-8bb6cc4fc095")])
+    error_message = "Each deploy identity must be able to grant Kitchen SQL firewall rules (the backup and warehouse identities' role on their SQL server)."
+  }
+
+  assert {
+    condition     = alltrue([for e in ["dev", "prod"] : !strcontains(azurerm_role_assignment.deploy_role_assignments[e].condition, "6d8ee4ec-f05a-4a1d-8b00-a9b17e38b437")])
+    error_message = "The deploy identity must never be able to grant SQL Server Contributor; the custom role is the narrow one."
   }
 }

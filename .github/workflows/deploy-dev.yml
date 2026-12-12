@@ -185,6 +185,9 @@ jobs:
       # The nightly warehouse build's identity (card W1): reads the app's tables, builds marts.
       WAREHOUSE_BUILDER_NAME: kitchen-github-dev-warehouse
       WAREHOUSE_BUILDER_CLIENT_ID: ${{ vars.AZURE_WAREHOUSE_CLIENT_ID }}
+      # Where infra/scripts/sql-firewall.sh adds and removes this runner's rule (card F7).
+      SQL_RESOURCE_GROUP: rg-kitchen-dev
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - name: Check the Terraform outputs arrived
         run: |
@@ -211,10 +214,23 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # The server lets in only Azure services, and GitHub's runners aren't always on Azure
+      # (card F7). Adds a rule for this runner's IP, named for the run, after deleting gh-*
+      # rules a cancelled run left behind.
+      - name: Let this runner through the SQL firewall
+        run: bash infra/scripts/sql-firewall.sh open
+
       # Also makes the API's managed identity a database user that reads and writes the data,
-      # and the warehouse identity one that reads the data and builds marts.
+      # and the warehouse identity one that reads the data and builds marts. Tried again
+      # while the new firewall rule isn't in force yet, for up to 5 minutes.
       - name: Apply the migrations
-        run: pnpm --filter @kitchen/db migrate
+        run: bash infra/scripts/sql-firewall.sh retry -- pnpm --filter @kitchen/db migrate
+
+      # Even when the migrations fail. Skipped if the open step never got as far as naming a
+      # rule; the script also passes if the rule was never created.
+      - name: Close the SQL firewall again
+        if: always() && env.SQL_FIREWALL_RULE != ''
+        run: bash infra/scripts/sql-firewall.sh close
 
   deploy:
     name: Deploy to Dev
