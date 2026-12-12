@@ -253,6 +253,31 @@ code=$?
 check "retry doesn't repeat a command that failed for any other reason" $?
 
 setup
+fake_sql 1 "Reason: An instance-specific error occurred (40615) while establishing a connection"
+run_script retry -- fake-sql
+[ $? -eq 0 ] && [ "$(grep -c '^fake-sql' "$work/calls")" -eq 2 ]
+check "retry also knows the refusal by its error number, 40615" $?
+
+for bad in 0 x; do
+  setup
+  fake_sql 0
+  extra_env=("FIREWALL_RETRY_ATTEMPTS=$bad")
+  run_script retry -- fake-sql
+  code=$?
+  extra_env=()
+  [ "$code" -ne 0 ] && ! grep -q '^fake-sql' "$work/calls"
+  check "retry refuses FIREWALL_RETRY_ATTEMPTS=$bad" $?
+done
+
+setup
+extra_env=("SQL_FIREWALL_RULE=gh-46555794507-2-$now" "SQL_RESOURCE_GROUP=")
+run_script close
+code=$?
+extra_env=()
+[ "$code" -ne 0 ] && ! grep -q "az rest" "$work/calls"
+check "close fails at once, calling nothing, when the server's details are missing" $?
+
+setup
 run_script retry
 [ $? -ne 0 ]
 check "retry needs a command" $?

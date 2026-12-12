@@ -128,6 +128,9 @@ jobs:
       # bootstrap creates it; until then nobody is granted the export container.
       TF_VAR_backup_identity_object_id: ${{ vars.AZURE_BACKUP_PRINCIPAL_ID }}
       RESOURCE_GROUP: rg-kitchen-prod
+      # Where infra/scripts/sql-firewall.sh adds and removes this runner's rule (card F7).
+      SQL_RESOURCE_GROUP: rg-kitchen-prod
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - name: Check that Azure sign-in is set up
         env:
@@ -210,8 +213,6 @@ jobs:
       - name: Let this runner through the SQL firewall
         env:
           SQL_SERVER: ${{ env.SQL_SERVER_FQDN }}
-          SQL_RESOURCE_GROUP: ${{ env.RESOURCE_GROUP }}
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh open
 
       # Also makes the API's managed identity a database user that reads and writes the
@@ -234,8 +235,6 @@ jobs:
         if: always() && env.SQL_FIREWALL_RULE != ''
         env:
           SQL_SERVER: ${{ env.SQL_SERVER_FQDN }}
-          SQL_RESOURCE_GROUP: ${{ env.RESOURCE_GROUP }}
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh close
 
       # --- Deploy ------------------------------------------------------------

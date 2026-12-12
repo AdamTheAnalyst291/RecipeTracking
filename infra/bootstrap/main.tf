@@ -71,11 +71,11 @@ locals {
 
   # Roles the deploy identities may hand out inside their own resource group: to the
   # API's managed identity, to the backup identity on the export container (card S2),
-  # Key Vault Secrets Officer for the API's identity on the token-only vault, where
-  # the API writes bank tokens (card $2, PR #54), and Kitchen SQL firewall rules for the
-  # backup and warehouse identities on their SQL server (card F7). Nothing else, so a deploy identity
-  # can't make itself Owner. The condition below also stops it granting any of these to
-  # itself, or to a user or group (card SEC7).
+  # Key Vault Secrets Officer for the API's identity on the token-only vault, where the
+  # API writes bank tokens (card $2, PR #54), and Kitchen SQL firewall rules for the
+  # backup and warehouse identities on their SQL server (card F7). Nothing else, so a
+  # deploy identity can't make itself Owner. The condition below also stops it granting
+  # any of these to itself, or to a user or group (card SEC7).
   delegable_role_ids = [
     "b7e6dc6d-f1e8-4753-8033-0f276bb0955b", # Storage Blob Data Owner
     "4633458b-17de-408a-b874-0445c86b69e6", # Key Vault Secrets User

@@ -39,6 +39,11 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC sign-in to Azure as kitchen-github-prod-backup
+    env:
+      # Where infra/scripts/sql-firewall.sh adds and removes this runner's rule (card F7).
+      SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
+      SQL_RESOURCE_GROUP: rg-kitchen-prod
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - name: Check that the backup is set up
         env:
@@ -69,10 +74,6 @@ jobs:
       # rules a cancelled run left behind. kitchen-github-prod-backup may do this on the Prod
       # SQL server only (the custom role Kitchen SQL firewall rules, infra/bootstrap).
       - name: Let this runner through the SQL firewall
-        env:
-          SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
-          SQL_RESOURCE_GROUP: rg-kitchen-prod
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh open
 
       # The script already tries the export 4 times a minute apart (the database wakes
@@ -91,8 +92,4 @@ jobs:
       # rule; the script also passes if the rule was never created.
       - name: Close the SQL firewall again
         if: always() && env.SQL_FIREWALL_RULE != ''
-        env:
-          SQL_SERVER: ${{ vars.KITCHEN_SQL_SERVER }}
-          SQL_RESOURCE_GROUP: rg-kitchen-prod
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh close

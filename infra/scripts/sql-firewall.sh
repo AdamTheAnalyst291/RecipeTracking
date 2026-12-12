@@ -18,8 +18,8 @@
 # time in Azure, which is why the time is in the name.
 #
 # A new rule can take a few minutes to apply. retry runs the command again (every
-# FIREWALL_RETRY_DELAY seconds, at most FIREWALL_RETRY_ATTEMPTS times, 5 minutes in all
-# by default) while it fails with the firewall's own refusal, and not for anything else.
+# FIREWALL_RETRY_DELAY seconds, default 30, at most FIREWALL_RETRY_ATTEMPTS times, default
+# 10, so 5 minutes in all) while it fails with the firewall's own refusal, and not for anything else.
 # That refusal happens at sign-in, before the command has changed anything.
 #
 # Calls ARM through `az rest`, signed in as the job's own identity: the deploy
@@ -34,14 +34,20 @@ set -euo pipefail
 
 api_version=2021-11-01
 stale_hours="${FIREWALL_STALE_HOURS:-6}"
+retry_attempts="${FIREWALL_RETRY_ATTEMPTS:-10}"
+retry_delay="${FIREWALL_RETRY_DELAY:-30}"
 read -ra ip_urls <<< "${PUBLIC_IP_URLS:-https://api.ipify.org https://checkip.amazonaws.com}"
 
 fail() { echo "::error::$*"; exit 1; }
 
+# Checked in the step's own shell before any call, so a missing setting fails it at once.
+check_server_settings() {
+  [ -n "${SQL_SERVER:-}" ] || fail "Set SQL_SERVER to the SQL server name"
+  [ -n "${SQL_RESOURCE_GROUP:-}" ] || fail "Set SQL_RESOURCE_GROUP"
+  [ -n "${AZURE_SUBSCRIPTION_ID:-}" ] || fail "Set AZURE_SUBSCRIPTION_ID"
+}
+
 rules_url() {
-  : "${SQL_SERVER:?Set SQL_SERVER to the SQL server name}"
-  : "${SQL_RESOURCE_GROUP:?Set SQL_RESOURCE_GROUP}"
-  : "${AZURE_SUBSCRIPTION_ID:?Set AZURE_SUBSCRIPTION_ID}"
   echo "https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$SQL_RESOURCE_GROUP/providers/Microsoft.Sql/servers/${SQL_SERVER%%.*}/firewallRules"
 }
 
@@ -72,9 +78,9 @@ public_ip() {
   return 1
 }
 
-delete_rule() { # delete_rule <name>: passes if the rule is gone, including never there
+delete_rule() { # delete_rule <rules url> <name>: passes if the rule is gone, including never there
   local out
-  if out=$(az rest --method delete --url "$(rules_url)/$1?api-version=$api_version" --only-show-errors 2>&1); then return 0; fi
+  if out=$(az rest --method delete --url "$1/$2?api-version=$api_version" --only-show-errors 2>&1); then return 0; fi
   if grep -qiE "ResourceNotFound|Not Found|\(404\)" <<< "$out"; then return 0; fi
   echo "$out" >&2
   return 1
@@ -85,12 +91,12 @@ open_rule() {
   [[ "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]] || fail "GITHUB_RUN_ATTEMPT must be a number, not '${GITHUB_RUN_ATTEMPT:-}'"
   : "${GITHUB_ENV:?Run this in a GitHub Actions step}"
   [[ "$stale_hours" =~ ^[0-9]+$ ]] && [ "$stale_hours" -ge 1 ] || fail "FIREWALL_STALE_HOURS must be a whole number of hours, not '$stale_hours'"
-  local url now name ip rule ts
+  local url now name ip rule ts listed
+  check_server_settings
   url=$(rules_url)
   now="${FIREWALL_NOW:-$(date +%s)}"
 
   # Rules left by cancelled runs. Listing must work: it needs the same role as adding.
-  local listed
   listed=$(az rest --method get --url "$url?api-version=$api_version" --query "value[].name" -o tsv --only-show-errors) \
     || fail "Could not list the firewall rules of ${SQL_SERVER%%.*}. Does this job's identity have its firewall role?"
   while IFS= read -r rule; do
@@ -98,7 +104,7 @@ open_rule() {
     [[ "$rule" =~ ^gh-[0-9]+-[0-9]+-([0-9]+)$ ]] || continue
     ts=${BASH_REMATCH[1]}
     if [ $((now - ts)) -gt $((stale_hours * 3600)) ]; then
-      if delete_rule "$rule"; then echo "Deleted $rule, left by an earlier run"
+      if delete_rule "$url" "$rule"; then echo "Deleted $rule, left by an earlier run"
       else echo "::warning::Could not delete the stale firewall rule $rule"; fi
     fi
   done <<< "$listed"
@@ -118,30 +124,37 @@ close_rule() {
   local name="${SQL_FIREWALL_RULE:-}"
   if [ -z "$name" ]; then echo "No firewall rule was added, so there is none to remove"; return 0; fi
   [[ "$name" =~ ^gh-[0-9]+-[0-9]+-[0-9]+$ ]] || fail "Refusing to delete '$name': only this run's gh-* rule is removed here"
-  local attempt
+  local url attempt
+  check_server_settings
+  url=$(rules_url)
   for attempt in 1 2 3; do
-    if delete_rule "$name"; then echo "Removed firewall rule $name"; return 0; fi
-    [ "$attempt" -lt 3 ] && sleep "${FIREWALL_RETRY_DELAY:-10}"
+    if delete_rule "$url" "$name"; then echo "Removed firewall rule $name"; return 0; fi
+    [ "$attempt" -lt 3 ] && sleep "$retry_delay"
   done
   fail "Could not remove the firewall rule $name. The next run's open step deletes it once it is $stale_hours hours old."
 }
 
-retry_command() {
+# Runs the command again only while the server refuses this runner's address: the
+# message is SQL error 40615's, whichever driver prints it.
+retry_while_refused() {
   [ $# -gt 0 ] || fail "Usage: sql-firewall.sh retry -- <command> [args...]"
-  local attempts="${FIREWALL_RETRY_ATTEMPTS:-10}" delay="${FIREWALL_RETRY_DELAY:-30}" log attempt status
+  [[ "$retry_attempts" =~ ^[0-9]+$ ]] && [ "$retry_attempts" -ge 1 ] || fail "FIREWALL_RETRY_ATTEMPTS must be a whole number of at least 1, not '$retry_attempts'"
+  [[ "$retry_delay" =~ ^[0-9]+$ ]] || fail "FIREWALL_RETRY_DELAY must be a whole number of seconds, not '$retry_delay'"
+  local log attempt status=1 refused
   log=$(mktemp)
-  trap 'rm -f "$log"' RETURN
-  for attempt in $(seq 1 "$attempts"); do
+  for attempt in $(seq 1 "$retry_attempts"); do
     status=0
     "$@" 2>&1 | tee "$log" || status=${PIPESTATUS[0]}
-    [ "$status" -eq 0 ] && return 0
-    grep -q "is not allowed to access the server" "$log" || return "$status"
-    if [ "$attempt" -lt "$attempts" ]; then
-      echo "The firewall rule isn't in force yet (attempt $attempt of $attempts); trying again in ${delay}s"
-      sleep "$delay"
+    refused=""
+    grep -qE "is not allowed to access the server|40615" "$log" && refused=yes
+    if [ "$status" -eq 0 ] || [ -z "$refused" ]; then rm -f "$log"; return "$status"; fi
+    if [ "$attempt" -lt "$retry_attempts" ]; then
+      echo "The firewall rule isn't in force yet (attempt $attempt of $retry_attempts); trying again in ${retry_delay}s"
+      sleep "$retry_delay"
     fi
   done
-  echo "::error::The SQL firewall still refused this runner after $attempts attempts"
+  rm -f "$log"
+  echo "::error::The SQL firewall still refused this runner after $retry_attempts attempts"
   return "$status"
 }
 
@@ -151,6 +164,6 @@ case "${1:-}" in
   retry)
     shift
     [ "${1:-}" = "--" ] && shift
-    retry_command "$@" ;;
+    retry_while_refused "$@" ;;
   *) fail "Usage: sql-firewall.sh open | close | retry -- <command>" ;;
 esac

@@ -185,6 +185,9 @@ jobs:
       # The nightly warehouse build's identity (card W1): reads the app's tables, builds marts.
       WAREHOUSE_BUILDER_NAME: kitchen-github-dev-warehouse
       WAREHOUSE_BUILDER_CLIENT_ID: ${{ vars.AZURE_WAREHOUSE_CLIENT_ID }}
+      # Where infra/scripts/sql-firewall.sh adds and removes this runner's rule (card F7).
+      SQL_RESOURCE_GROUP: rg-kitchen-dev
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - name: Check the Terraform outputs arrived
         run: |
@@ -215,9 +218,6 @@ jobs:
       # (card F7). Adds a rule for this runner's IP, named for the run, after deleting gh-*
       # rules a cancelled run left behind.
       - name: Let this runner through the SQL firewall
-        env:
-          SQL_RESOURCE_GROUP: rg-kitchen-dev
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh open
 
       # Also makes the API's managed identity a database user that reads and writes the data,
@@ -230,9 +230,6 @@ jobs:
       # rule; the script also passes if the rule was never created.
       - name: Close the SQL firewall again
         if: always() && env.SQL_FIREWALL_RULE != ''
-        env:
-          SQL_RESOURCE_GROUP: rg-kitchen-dev
-          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: bash infra/scripts/sql-firewall.sh close
 
   deploy:
