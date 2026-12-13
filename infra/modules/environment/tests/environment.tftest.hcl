@@ -803,6 +803,22 @@ run "api_host_storage_signs_in_with_the_identity_never_a_key" {
   }
 }
 
+# Anyone holding an account key has full access to the host keys, the timers' locks and the
+# deployment package (card SEC9).
+run "the_host_storage_accepts_no_account_keys" {
+  command = plan
+
+  assert {
+    condition     = azurerm_storage_account.functions.shared_access_key_enabled == false
+    error_message = "The host storage account must refuse shared keys: everything signs in to it with Entra ID."
+  }
+
+  assert {
+    condition     = azurerm_storage_account.functions.default_to_oauth_authentication == true
+    error_message = "The portal must default to Entra ID sign-in on the host storage account, since keys are refused."
+  }
+}
+
 run "an_alert_fires_when_a_daily_timer_has_not_run_for_26_hours" {
   command = plan
 
