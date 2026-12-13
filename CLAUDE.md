@@ -86,7 +86,7 @@ The parent passes on to Adam whatever only he can decide.
 
 The parent does this at "run the board", before starting any child, and again after each merge. It needs no go-ahead.
 
-1. On each card in Doing, tick the steps that a merged PR or a deploy run proves.
+1. On each card in Doing, tick the steps that a merged PR or a deploy run proves. Where a step mixes a proven action with an unproven one, split it and tick the proven part.
 2. Set `Needs Adam` or `Claude can do` from the next unchecked step, and remove the other.
 3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`) and, until S3, the result of the laptop's "Mealie" scheduled tasks (read only). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
 4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat). He never has to open Trello.
