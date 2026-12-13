@@ -38,6 +38,7 @@ For Dev, use `env=dev` in the blocks below and `kitchen-github-dev` as the admin
 4. Record who the admin is now. **Copy the output into a note**: step D puts back exactly this.
 
    ```bash
+   az account set --subscription My-VibeCode
    env=prod; rg=rg-kitchen-$env
    srv=$(az sql server list -g $rg --query "[0].name" -o tsv)
    az sql server ad-admin list -g $rg -s "$srv" --query "[0].{name:login, id:sid}" -o table
@@ -62,10 +63,12 @@ For Dev, use `env=dev` in the blocks below and `kitchen-github-dev` as the admin
 6. **Laptop:** sign in, and point the imports at the database. Replace the two values with step 5's.
 
    ```powershell
-   az login --tenant PASTE_THE_TENANT
+   az login --tenant PASTE_THE_TENANT --use-device-code
    $env:SQL_SERVER = "PASTE_THE_SERVER.database.windows.net"
    $env:SQL_DATABASE = "sqldb-kitchen-app"
    ```
+
+   `az login` prints a code and a web address: open it, enter the code and finish the sign-in, including the second factor. If an `az` command on the laptop fails with `ConnectionResetError`, run it again: that has happened here repeatedly, and a retry is the fix.
 
    Only if the database has more than one household, also set `$env:KITCHEN_HOUSEHOLD_ID`.
 7. Run the imports: [Mealie](#importing-from-mealie-one-time-card-k3) first, then [Grocy](#importing-from-grocy-one-time-card-k5). A new firewall rule or admin can take a few minutes to take effect, so if the first try is refused, wait five minutes and run it again.
@@ -79,7 +82,7 @@ For Dev, use `env=dev` in the blocks below and `kitchen-github-dev` as the admin
    Remove-Item Env:SQL_SERVER, Env:SQL_DATABASE, Env:KITCHEN_HOUSEHOLD_ID, Env:MEALIE_TOKEN, Env:GROCY_API_KEY -ErrorAction SilentlyContinue
    ```
 
-9. **Cloud Shell:** remove the firewall rule. If the shell timed out, run the first two lines of step 4 again first.
+9. **Cloud Shell:** remove the firewall rule. If the shell timed out, run the first three lines of step 4 again first (`az account set`, `env=` and `srv=`).
 
    ```bash
    az sql server firewall-rule delete -g $rg -s "$srv" -n laptop-import

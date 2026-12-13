@@ -64,11 +64,19 @@ export function parseMinutes(value: unknown): number | null {
   return Math.round(Number(days?.[1] ?? 0) * 1440 + Number(hours?.[1] ?? 0) * 60 + Number(minutes?.[1] ?? 0));
 }
 
-/** Words that make a yield a number of servings rather than an amount. */
 /** The number that goes with a serving word: "serves 8", "4-6 servings". */
 const BESIDE_SERVINGS = /\b(?:serves|feeds|servings?:?|portions?:?)\s*(\d+)|(\d+)(?:\s*(?:-|–|to)\s*\d+)?\s*(?:servings?|portions?|people)\b/i;
 /** Words that open with a size, not a count: "9-inch pans", "9x13 pan". */
 const STARTS_WITH_SIZE = /^\d+(\.\d+)?(-[a-z]| ?[x×"]| ?(inch|in\.))/i;
+
+const FRACTIONS: Record<string, number> = { "½": 1 / 2, "⅓": 1 / 3, "⅔": 2 / 3, "¼": 1 / 4, "¾": 3 / 4, "⅛": 1 / 8 };
+/** The number words open with ("2", "1.5", "1 1/2", "1½"), or null. */
+function leadingNumber(words: string): number | null {
+  const slash = /^(?:(\d+)[ -])?(\d+)\/(\d+)/.exec(words);
+  if (slash) return Number(slash[1] ?? 0) + Number(slash[2]) / Number(slash[3]);
+  const [, whole, fraction] = /^(\d+(?:\.\d+)?)? ?([½⅓⅔¼¾⅛])?/.exec(words) ?? [];
+  return whole || fraction ? Number(whole ?? 0) + (FRACTIONS[fraction ?? ""] ?? 0) : null;
+}
 
 /**
  * Mealie's servings, and the yield as written when it says something else. Mealie keeps a
@@ -83,7 +91,9 @@ export function servingsAndYield(raw: Json): { servings: number | null; yieldTex
   const words = text(raw.recipeYield);
   const quantity = positive(raw.recipeYieldQuantity);
   const amount = quantity === null ? "" : String(Number(quantity.toFixed(3)));
-  const counted = /^[\d½⅓⅔¼¾⅛]/.test(words) && !STARTS_WITH_SIZE.test(words);
+  // The words already carry the amount only when they open with it: "1 1/2 cups", not "8 oz jars" for 2.
+  const leading = leadingNumber(words);
+  const counted = leading !== null && quantity !== null && Math.abs(leading - quantity) < 0.01 && !STARTS_WITH_SIZE.test(words);
   const written = words && amount && !counted ? `${amount} ${words}` : words || amount;
 
   const direct = positive(raw.recipeServings);
@@ -275,7 +285,7 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
 
   const steps: string[] = [];
   for (const item of Array.isArray(raw.recipeInstructions) ? raw.recipeInstructions : []) {
-    const step = isObject(item) ? text(item.text) : "";
+    const step = isObject(item) ? withoutRecipeLinks(text(item.text)) : "";
     if (step) steps.push(fit(step, 4000, `${label} step ${steps.length + 1}`, problems));
   }
 
@@ -283,7 +293,7 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
   const fridgeDays = parseDays(extras.fridge_days);
   const freezerDays = parseDays(extras.freezer_days);
   const { servings, yieldText } = servingsAndYield(raw);
-  const description = text(raw.description);
+  const description = withoutRecipeLinks(text(raw.description));
 
   return {
     mealieId,

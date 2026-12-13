@@ -247,7 +247,7 @@ export function RecipeEditor({
               onChange={(e) => setNote(i, { title: e.target.value })}
               maxLength={200}
             />
-            <textarea aria-label={`Note text ${i + 1}`} rows={2} value={note.text} onChange={(e) => setNote(i, { text: e.target.value })} />
+            <textarea aria-label={`Note text ${i + 1}`} rows={2} value={note.text} onChange={(e) => setNote(i, { text: e.target.value })} maxLength={4000} />
             <button type="button" aria-label={`Remove note ${i + 1}`} onClick={() => set("notes", draft.notes.filter((_, n) => n !== i))}>
               ✕
             </button>
