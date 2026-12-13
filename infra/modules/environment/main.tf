@@ -47,6 +47,11 @@ resource "azurerm_storage_account" "functions" {
   account_replication_type        = "LRS"
   min_tls_version                 = "TLS1_2"
   allow_nested_items_to_be_public = false
+  # Entra ID only (card SEC9): an account key would open the host keys, the timers' locks and
+  # the deployment package to whoever holds it. The host and deployments sign in with the
+  # app's identity, and Terraform with the deploy identity (storage_use_azuread in the roots).
+  shared_access_key_enabled       = false
+  default_to_oauth_authentication = true
   tags                            = local.tags
 }
 
