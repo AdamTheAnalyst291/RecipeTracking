@@ -10,6 +10,8 @@ Tickets for this repo live on Trello, not GitHub Issues (ADR-14, ADR-20). Use th
 - A **card** is one task: one outcome that can be finished.
 - The description starts with `Needs: <card codes>` (or `Needs: nothing`), then context, the `Decision:` ADR links, an `Auto-merge: yes/no (reason)` line, and a `Done when:` line that fixtures and CI can prove. Steps never go in the description.
 - Subtasks are a checklist named **Steps**. Each item starts with who does it, `[Adam]` or `[Claude]`. The last item is `[Adam] Verify: <the live check>`, done after merge (ADR-29).
+- **One action per `[Adam]` step (ADR-36).** No "Review and merge" step: GitHub already enforces Adam's approval. Anything he must do after a merge (deploy, run a command, change a setting) is its own step.
+- **A Verify must be doable (ADR-36).** It names the screen or tool and the data it uses. If either won't exist when the PR merges, add the card that provides it to `Needs:`, or move the check to that card.
 - A card is **startable** when every card on its `Needs:` line has its PR merged. It moves to **Done** only after its Verify step is checked.
 - Checklists named "Old plan (replaced …, ignore)" are history; work from **Steps**.
 - A task bigger than about 8 steps or one work session becomes several cards. The parent card keeps a **Parts** checklist whose items are the child cards' URLs.
