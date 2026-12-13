@@ -65,7 +65,10 @@ export function parseMinutes(value: unknown): number | null {
 }
 
 /** Words that make a yield a number of servings rather than an amount. */
-const SERVING_WORDS = /\b(servings?|serves|portions?|people)\b/i;
+/** The number that goes with a serving word: "serves 8", "4-6 servings". */
+const BESIDE_SERVINGS = /\b(?:serves|feeds|servings?:?|portions?:?)\s*(\d+)|(\d+)(?:\s*(?:-|–|to)\s*\d+)?\s*(?:servings?|portions?|people)\b/i;
+/** Words that open with a size, not a count: "9-inch pans", "9x13 pan". */
+const STARTS_WITH_SIZE = /^\d+(\.\d+)?(-[a-z]| ?[x×"]| ?(inch|in\.))/i;
 
 /**
  * Mealie's servings, and the yield as written when it says something else. Mealie keeps a
@@ -80,14 +83,14 @@ export function servingsAndYield(raw: Json): { servings: number | null; yieldTex
   const words = text(raw.recipeYield);
   const quantity = positive(raw.recipeYieldQuantity);
   const amount = quantity === null ? "" : String(Number(quantity.toFixed(3)));
-  const written = words && amount && !/^[\d½⅓⅔¼¾⅛]/.test(words) ? `${amount} ${words}` : words || amount;
+  const counted = /^[\d½⅓⅔¼¾⅛]/.test(words) && !STARTS_WITH_SIZE.test(words);
+  const written = words && amount && !counted ? `${amount} ${words}` : words || amount;
 
   const direct = positive(raw.recipeServings);
   let servings = direct === null ? null : Math.max(1, Math.round(direct));
-  const count = /\d+/.exec(written);
-  if (servings === null && count && (/^\d+(\.\d+)?$/.test(written) || SERVING_WORDS.test(written))) {
-    servings = Math.max(1, Number(count[0]));
-  }
+  const beside = BESIDE_SERVINGS.exec(written);
+  const count = /^\d+(\.\d+)?$/.test(written) ? written : (beside?.[1] ?? beside?.[2]);
+  if (servings === null && count !== undefined) servings = Math.max(1, Math.round(Number(count)));
   // Nothing to keep when it only says "servings", or repeats the servings.
   const plain = /^(?:serves )?(\d+)?(?: ?(?:servings?|portions?|people))?$/i.exec(written);
   const repeats = plain !== null && (plain[1] === undefined || Number(plain[1]) === servings);
@@ -104,16 +107,21 @@ function parseDays(value: unknown): number | null {
 const extrasOf = (raw: Json): Json => (isObject(raw.extras) ? raw.extras : {});
 
 /** A link to another Mealie recipe would point at nothing once Mealie is gone, so keep its name. */
-const withoutRecipeLinks = (s: string): string => s.replace(/\[([^\]]+)\]\([^)\s]*\/r\/[^)\s]*\)/g, "$1");
+const withoutRecipeLinks = (s: string): string =>
+  s.replace(/\[([^\]]+)\]\((?:https?:\/\/[^/)\s]+)?\/g\/[^/)\s]+\/r\/[^)\s]*\)/g, "$1");
 
-/** Mealie's notes. "Storage" repeats the two day fields, so it is only kept when they are missing. */
-function notesOf(raw: Json, haveDays: boolean, label: string, problems: Problems): MappedNote[] {
+const isStorageNote = (note: unknown): boolean => isObject(note) && text(note.title).toLowerCase() === "storage";
+/** Mealie's "Storage" note repeats the two day fields, so it is left out when both are filled in. */
+const repeatsDays = (raw: Json): boolean => parseDays(extrasOf(raw).fridge_days) !== null && parseDays(extrasOf(raw).freezer_days) !== null;
+
+/** Mealie's notes, less a "Storage" note that only repeats the days. */
+function notesOf(raw: Json, label: string, problems: Problems): MappedNote[] {
   const notes: MappedNote[] = [];
   for (const item of Array.isArray(raw.notes) ? raw.notes : []) {
     if (!isObject(item)) continue;
     let title = text(item.title);
     let body = withoutRecipeLinks(text(item.text));
-    if (haveDays && title.toLowerCase() === "storage") continue;
+    if (repeatsDays(raw) && isStorageNote(item)) continue;
     if (!body) [title, body] = ["", title];
     if (!body) continue;
     notes.push({
@@ -170,6 +178,10 @@ export function unplacedInRecipe(raw: Json): string[] {
     if (!used && hasValue(raw[key])) found.add(name);
   }
   if (text(raw.orgURL).length > LIMITS.url) found.add("a source link too long to keep");
+  // Its words aren't compared with the days, so say which recipes had one.
+  if (repeatsDays(raw) && Array.isArray(raw.notes) && raw.notes.some(isStorageNote)) {
+    found.add('a "Storage" note, left out because the fridge and freezer days are filled in');
+  }
 
   const parts = (list: unknown, keys: Set<string>, names: Record<string, string>, what: string) => {
     for (const item of Array.isArray(list) ? list : []) {
@@ -184,13 +196,13 @@ export function unplacedInRecipe(raw: Json): string[] {
   return [...found];
 }
 
-const FOOD_KEYS = new Set(["id", "name", "createdAt", "updatedAt", "update_at", "groupId", "householdsWithIngredientFood", "labelId"]);
+const FOOD_KEYS = new Set(["id", "name", "createdAt", "updatedAt", "update_at", "groupId", "labelId"]);
 
 /** The same for a Mealie food: only its name is carried over. */
 export function unplacedInFood(raw: Json): string[] {
   return Object.entries(raw)
     .filter(([key, value]) => !FOOD_KEYS.has(key) && hasValue(value) && !(key === "pluralName" && text(value).toLowerCase() === text(raw.name).toLowerCase()))
-    .map(([key]) => key);
+    .map(([key]) => (key === "householdsWithIngredientFood" ? "on hand" : key));
 }
 
 /** Cuts text to a column's length, noting it in the report when something was lost. */
@@ -282,12 +294,12 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
     totalMinutes,
     fridgeDays,
     freezerDays,
-    sourceUrl: sourceUrl && sourceUrl.length <= 2000 ? sourceUrl : null,
+    sourceUrl: sourceUrl && sourceUrl.length <= LIMITS.url ? sourceUrl : null,
     sourceCredit,
     tags,
     ingredients,
     steps,
-    notes: notesOf(raw, fridgeDays !== null && freezerDays !== null, label, problems),
+    notes: notesOf(raw, label, problems),
   };
 }
 

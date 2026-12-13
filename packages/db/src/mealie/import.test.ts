@@ -118,7 +118,7 @@ describe.skipIf(!testServer)("import from Mealie", () => {
       /recipes: ingredient section headings/,
       /recipes: step headings/,
       /foods: "description" \(1: Saffron\)/,
-      /1 "Storage" note/,
+      /recipes: a "Storage" note, left out because the fridge and freezer days are filled in \(1: Lentil Soup\)/,
     ]) {
       expect(text).toMatch(kind);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapMealPlanEntry, mapRecipe, matchUnit, parseMinutes, servingsAndYield, unplacedInRecipe } from "./map.js";
+import { mapMealPlanEntry, mapRecipe, matchUnit, parseMinutes, servingsAndYield, unplacedInFood, unplacedInRecipe } from "./map.js";
 
 describe("parseMinutes", () => {
   it.each([
@@ -59,6 +59,9 @@ describe("servingsAndYield", () => {
     [{ recipeYield: "4-6 servings" }, 4, "4-6 servings"],
     [{ recipeServings: 6, recipeYieldQuantity: 12, recipeYield: "muffins" }, 6, "12 muffins"],
     [{ recipeServings: 0, recipeYieldQuantity: 0, recipeYield: "" }, null, null],
+    [{ recipeYieldQuantity: 2, recipeYield: "9-inch pans" }, null, "2 9-inch pans"],
+    [{ recipeYield: "2 cups (4 servings)" }, 4, "2 cups (4 servings)"],
+    [{ recipeYield: "makes 2 loaves, serves 8" }, 8, "makes 2 loaves, serves 8"],
   ])("reads %j as %j servings and yield %j", (raw, servings, yieldText) => {
     expect(servingsAndYield(raw)).toEqual({ servings, yieldText });
   });
@@ -66,6 +69,18 @@ describe("servingsAndYield", () => {
 
 describe("recipe details", () => {
   const base = { id: "x", name: "A" };
+
+  it("turns only Mealie's own recipe links into names", () => {
+    const text = "Use [Sauce](/g/home/r/sauce), see [the post](https://www.reddit.com/r/Cooking/abc).";
+    expect(mapRecipe({ ...base, notes: [{ title: "Tip", text }] }, [])?.notes[0]?.text).toBe(
+      "Use Sauce, see [the post](https://www.reddit.com/r/Cooking/abc).",
+    );
+  });
+
+  it("reports a food's on-hand mark, which the kitchen app can't take over", () => {
+    expect(unplacedInFood({ id: "f", name: "Rice", householdsWithIngredientFood: ["family"] })).toEqual(["on hand"]);
+    expect(unplacedInFood({ id: "f", name: "Rice", householdsWithIngredientFood: [] })).toEqual([]);
+  });
 
   it("tells freezer \"0\" (not recommended) from unknown, and reports days it can't read", () => {
     expect(mapRecipe({ ...base, extras: { fridge_days: "3 days", freezer_days: "0" } }, [])).toMatchObject({ fridgeDays: 3, freezerDays: 0 });

@@ -100,12 +100,12 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
 
   // What Mealie holds that has no place here, counted by kind: one report line each.
   const unplaced = new Map<string, string[]>();
-  const note = (kind: string, name: string) => unplaced.set(kind, [...(unplaced.get(kind) ?? []), name]);
+  const addUnplaced = (kind: string, name: string) => unplaced.set(kind, [...(unplaced.get(kind) ?? []), name]);
   const named = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}`;
 
   // 1. Foods
   for (const raw of data.foods) {
-    for (const key of unplacedInFood(raw)) note(`foods: "${key}"`, String(raw.name ?? raw.id));
+    for (const key of unplacedInFood(raw)) addUnplaced(`foods: "${key}"`, String(raw.name ?? raw.id));
     const externalId = typeof raw.id === "string" ? raw.id : "";
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
     if (!externalId || !name || name.length > 200) {
@@ -139,15 +139,10 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
   }
 
   const recipeIds = new Map<string, string>(); // Mealie recipe id → new recipe id
-  let storageNotes = 0;
   for (const raw of data.recipes) {
     const recipe = mapRecipe(raw, problems);
     if (!recipe) continue;
-    for (const kind of unplacedInRecipe(raw)) note(`recipes: ${kind}`, recipe.name);
-    const titled = (title: unknown) => typeof title === "string" && title.trim().toLowerCase() === "storage";
-    if (recipe.fridgeDays !== null && recipe.freezerDays !== null && Array.isArray(raw.notes)) {
-      storageNotes += raw.notes.filter((n) => titled((n as { title?: unknown } | null)?.title)).length;
-    }
+    for (const kind of unplacedInRecipe(raw)) addUnplaced(`recipes: ${kind}`, recipe.name);
     // A unit the unit table doesn't have is kept in the ingredient's note instead.
     const ingredients = recipe.ingredients.map((i) => {
       if (i.unit === null) return { ...i, unitId: null as string | null };
@@ -257,7 +252,7 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
     const meal: MappedMeal | null = mapMealPlanEntry(raw, problems);
     if (!meal) continue;
     for (const key of ["title", "text"] as const) {
-      if (typeof raw[key] === "string" && raw[key].trim()) note(`meal plan entries: "${key}"`, meal.date);
+      if (typeof raw[key] === "string" && raw[key].trim()) addUnplaced(`meal plan entries: "${key}"`, meal.date);
     }
     const recipeId = await recipeLocalId(meal.mealieRecipeId);
     if (!recipeId) {
@@ -301,9 +296,6 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
 
   for (const [kind, names] of [...unplaced].sort(([a], [b]) => a.localeCompare(b))) {
     problems.push(`Not carried over from ${kind} (${names.length}: ${named(names)}).`);
-  }
-  if (storageNotes > 0) {
-    problems.push(`${storageNotes} "Storage" note(s) weren't imported as notes: they repeat the recipe's fridge and freezer days.`);
   }
 
   return report;
