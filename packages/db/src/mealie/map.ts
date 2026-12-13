@@ -222,6 +222,46 @@ function fit(value: string, max: number, what: string, problems: Problems): stri
   return value.slice(0, max);
 }
 
+const FILLER_WORDS = new Set(["of", "a", "an", "the", "and", "or", "to"]);
+const NUMBER_OR_WORD = /\d+(?:[ -]+\d+\/\d+)|\d+\/\d+|\d+(?:\.\d+)?|\p{L}+/gu;
+
+/** A line's words and numbers, with "½" and accents written out so the two sides compare. */
+function tokens(s: string): { words: string[]; numbers: number[] } {
+  const plain = s.replace(/([½⅓⅔¼¾⅛])/g, " $1").normalize("NFKD").replace(/⁄/g, "/").replace(/\p{M}/gu, "").toLowerCase();
+  const found = plain.match(NUMBER_OR_WORD) ?? [];
+  return {
+    words: found.filter((t) => /^\p{L}/u.test(t)),
+    numbers: found.filter((t) => /^\d/.test(t)).map((t) => leadingNumber(t) ?? Number.NaN),
+  };
+}
+
+/**
+ * Whether the wording of an ingredient line says something that the quantity, unit, food and note
+ * don't. Compared word by word, so it errs towards reporting. (Mealie's "display" is rebuilt from
+ * those parts, so only "originalText" can hold more.)
+ */
+function saysMore(original: string, quantity: number | null, unit: unknown, food: unknown, note: string): boolean {
+  const names = (o: unknown) =>
+    isObject(o) ? [o.name, o.pluralName, o.abbreviation, o.pluralAbbreviation].map(text).filter(Boolean) : [];
+  const unitNames = names(unit).flatMap((name) => {
+    const canonical = UNIT_ALIASES[name.toLowerCase()] ?? name.toLowerCase();
+    return [name, canonical, ...Object.keys(UNIT_ALIASES).filter((alias) => UNIT_ALIASES[alias] === canonical)];
+  });
+  const kept = tokens([...names(food), ...unitNames, note].join(" , "));
+  const words = new Set(kept.words);
+  const numbers = [...(quantity === null ? [] : [quantity]), ...kept.numbers];
+
+  const said = tokens(original);
+  const carried = (w: string) =>
+    [w, `${w}s`, `${w}es`, w.replace(/s$/, ""), w.replace(/es$/, "")].some((form) => words.has(form));
+  if (said.words.some((w) => !FILLER_WORDS.has(w) && !carried(w))) return true;
+  return said.numbers.some((n) => {
+    const at = numbers.findIndex((m) => Math.abs(m - n) < 0.01);
+    if (at >= 0) numbers.splice(at, 1);
+    return at < 0;
+  });
+}
+
 /** Turns one Mealie recipe (full detail) into the kitchen app's shape; null when it has no usable name or id. */
 export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
   const mealieId = text(raw.id);
@@ -274,6 +314,10 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
       problems.push(`${label}: ingredient "${line}" has no food, so the whole line became a food.`);
       ingredients.push({ food: fit(line, 200, `${label} ingredient`, problems), quantity: null, unit: null, note: null });
       continue;
+    }
+    const said = text(item.originalText);
+    if (said && saysMore(said, quantity, item.unit, item.food, note)) {
+      problems.push(`${label}: the ingredient wording "${said}" says more than what was carried over.`);
     }
     ingredients.push({
       food: fit(foodName, 200, `${label} food`, problems),

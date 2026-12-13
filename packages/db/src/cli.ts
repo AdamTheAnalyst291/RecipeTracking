@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Applies the migrations. Used by the Deploy Dev and Deploy Prod workflows:
 //   SQL_SERVER=<server>.database.windows.net SQL_DATABASE=sqldb-kitchen-app node dist/cli.js
+// (For a local trial database, SQL_CONNECTION_STRING instead; see the README.)
 // With API_USER_NAME and API_USER_CLIENT_ID set (both deploy workflows), it then makes the
 // API's managed identity a database user that can read and write the data. With
 // BACKUP_READER_NAME and BACKUP_READER_CLIENT_ID set (Deploy Prod), it makes the weekly
@@ -9,18 +10,17 @@
 // user that reads the app's tables and builds only the marts schema (card W1).
 import { ensureApiUser } from "./apiUser.js";
 import { ensureBackupReader } from "./backupReader.js";
-import { connectEntra } from "./connect.js";
+import { sqlTarget } from "./connect.js";
 import { runMigrations } from "./migrate.js";
 import { ensureWarehouseBuilder } from "./warehouseBuilder.js";
 
-const server = process.env.SQL_SERVER;
-const database = process.env.SQL_DATABASE;
-if (!server || !database) {
+const target = sqlTarget(process.env);
+if (!target) {
   console.error("Set SQL_SERVER and SQL_DATABASE.");
   process.exit(1);
 }
 
-const pool = await connectEntra({ server, database });
+const pool = await target.connect();
 try {
   const { applied } = await runMigrations(pool);
   console.log(applied.length ? `Applied: ${applied.join(", ")}` : "Database is up to date.");

@@ -123,6 +123,7 @@ describe.skipIf(!testServer)("import from Mealie", () => {
       expect(text).toMatch(kind);
     }
     expect(text).not.toMatch(/pluralName|fridge_days|recipeYield/);
+    expect(text).toMatch(/Shopping lists and cookbooks aren't read/);
   });
 
   it("names every affected recipe in the report, however many there are", async () => {

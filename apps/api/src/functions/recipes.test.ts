@@ -180,6 +180,19 @@ describe.skipIf(!testServer)("recipe API", () => {
       expect((await call(item(), "GET", { id: created.id })).jsonBody).toEqual({ ...changed, id: created.id });
     });
 
+    it("keeps what an older app doesn't send, and clears what is sent empty", async () => {
+      const details = { description: "Made up.", yieldText: "6 cups", fridgeDays: 4, freezerDays: 0, notes: [{ title: "Variant", text: "Add chilli." }] };
+      const made = (await call(collection(), "POST", { body: { ...lentilSoup, ...details } })).jsonBody as Recipe;
+      const { description, yieldText, fridgeDays, freezerDays, notes, ...older } = lentilSoup;
+
+      const kept = await call(item(), "PUT", { id: made.id, body: { ...older, name: "Renamed" } });
+      expect(kept.jsonBody).toEqual({ ...older, ...details, name: "Renamed", id: made.id });
+
+      const cleared = await call(item(), "PUT", { id: made.id, body: lentilSoup });
+      expect(cleared.jsonBody).toEqual({ ...lentilSoup, id: made.id });
+      expect({ description, yieldText, fridgeDays, freezerDays, notes }).toEqual({ description: null, yieldText: null, fridgeDays: null, freezerDays: null, notes: [] });
+    });
+
     it("answers 404 for a recipe that isn't there", async () => {
       const response = await call(item(), "PUT", { id: "99999999-9999-4999-8999-999999999999", body: lentilSoup });
 

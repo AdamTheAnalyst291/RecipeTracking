@@ -312,6 +312,7 @@ export function formatReport(report: ImportReport): string {
     line("Meal plan", report.mealPlans),
     report.problems.length
       ? `\n${report.problems.length} thing(s) couldn't be carried over exactly:\n${report.problems.map((p) => `  - ${p}`).join("\n")}`
-      : "\nNothing was left behind.",
+      : "\nNothing else was left behind.",
+    "Shopping lists and cookbooks aren't read by this import.",
   ].join("\n");
 }

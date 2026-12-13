@@ -6,13 +6,17 @@ import type { SignedInUser } from "../auth.js";
 /** The recipe input names something that doesn't exist, like a unit. The message is for the person. */
 export class RecipeInputError extends Error {}
 
+/** Fields a recipe edit can leave as they are. */
+export type KeptField = "description" | "yieldText" | "fridgeDays" | "freezerDays" | "notes";
+
 /** Where recipes live. Every call acts within the signed-in person's household. */
 export interface RecipeStore {
   list(user: SignedInUser): Promise<RecipeSummary[]>;
   get(user: SignedInUser, id: string): Promise<Recipe | null>;
   create(user: SignedInUser, input: RecipeInput): Promise<Recipe>;
   /** Replaces the whole recipe; null when this household has no such recipe. */
-  replace(user: SignedInUser, id: string, input: RecipeInput): Promise<Recipe | null>;
+  /** Rewrites a recipe; the fields named in `keep` stay as they are. */
+  replace(user: SignedInUser, id: string, input: RecipeInput, keep?: ReadonlySet<KeptField>): Promise<Recipe | null>;
   /** False when this household has no such recipe. */
   remove(user: SignedInUser, id: string): Promise<boolean>;
   units(): Promise<Unit[]>;
@@ -214,21 +218,30 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
       });
     },
 
-    async replace(user, id, input) {
+    async replace(user, id, input, keep = new Set()) {
       const household = await householdId(user);
       return inTransaction(async (tx) => {
-        const updated = await fields(new mssql.Request(tx).input("h", GUID, household).input("id", GUID, id), input).query(
+        const request = new mssql.Request(tx).input("h", GUID, household).input("id", GUID, id);
+        for (const field of ["description", "yieldText", "fridgeDays", "freezerDays"] as const) {
+          request.input(`keep_${field}`, mssql.Bit, keep.has(field));
+        }
+        const updated = await fields(request, input).query(
           `UPDATE recipe
-           SET name = @name, description = @description, servings = @servings, yield_text = @yield,
-               total_minutes = @minutes, fridge_days = @fridge, freezer_days = @freezer, source_url = @url,
-               source_credit = @credit, updated_at = SYSUTCDATETIME()
+           SET name = @name, servings = @servings,
+               description = IIF(@keep_description = 1, description, @description),
+               yield_text = IIF(@keep_yieldText = 1, yield_text, @yield),
+               total_minutes = @minutes,
+               fridge_days = IIF(@keep_fridgeDays = 1, fridge_days, @fridge),
+               freezer_days = IIF(@keep_freezerDays = 1, freezer_days, @freezer),
+               source_url = @url, source_credit = @credit, updated_at = SYSUTCDATETIME()
            WHERE id = @id AND household_id = @h`,
         );
         if (updated.rowsAffected[0] === 0) return null;
-        for (const table of ["recipe_tag", "recipe_ingredient", "recipe_step", "recipe_note"]) {
+        const rewritten = ["recipe_tag", "recipe_ingredient", "recipe_step", ...(keep.has("notes") ? [] : ["recipe_note"])];
+        for (const table of rewritten) {
           await new mssql.Request(tx).input("id", GUID, id).query(`DELETE ${table} WHERE recipe_id = @id`);
         }
-        await writeParts(tx, household, id, input);
+        await writeParts(tx, household, id, keep.has("notes") ? { ...input, notes: [] } : input);
         return read(tx, household, id);
       });
     },
