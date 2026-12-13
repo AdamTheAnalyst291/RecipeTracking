@@ -16,7 +16,7 @@ import { ensureWarehouseBuilder } from "./warehouseBuilder.js";
 
 const target = sqlTarget(process.env);
 if (!target) {
-  console.error("Set SQL_SERVER and SQL_DATABASE.");
+  console.error("Set SQL_SERVER and SQL_DATABASE (or SQL_CONNECTION_STRING for a local trial database).");
   process.exit(1);
 }
 

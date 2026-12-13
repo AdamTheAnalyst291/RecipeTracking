@@ -27,6 +27,8 @@ Try the imports on a throwaway database first. Dev holds made-up data only, so y
    docker run -d --rm --name kitchen-trial-sql -p 127.0.0.1:14335:1433 -e ACCEPT_EULA=Y -e "MSSQL_SA_PASSWORD=$env:TRIAL_SQL_PASSWORD" mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04
    ```
 
+   If Docker says the port is already allocated, pick another number in place of 14335, here and in step 5.
+
 4. Wait half a minute, then make the database. If it is refused, wait a little and run it again.
 
    ```powershell

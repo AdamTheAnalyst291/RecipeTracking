@@ -9,7 +9,7 @@ import { formatReport, importMealie } from "./mealie/import.js";
 const { MEALIE_URL: baseUrl, MEALIE_TOKEN: token, KITCHEN_HOUSEHOLD_ID: householdEnv } = process.env;
 const target = sqlTarget(process.env);
 if (!target || !baseUrl || !token) {
-  console.error("Set SQL_SERVER, SQL_DATABASE, MEALIE_URL and MEALIE_TOKEN. See \"Importing from Mealie\" in the README.");
+  console.error("Set SQL_SERVER and SQL_DATABASE (or SQL_CONNECTION_STRING for a trial run), MEALIE_URL and MEALIE_TOKEN. See \"Importing from Mealie\" in the README.");
   process.exit(1);
 }
 

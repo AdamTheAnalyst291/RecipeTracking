@@ -9,7 +9,7 @@ import { formatReport, importGrocy } from "./grocy/import.js";
 const { GROCY_URL: baseUrl, GROCY_API_KEY: apiKey, KITCHEN_HOUSEHOLD_ID: householdEnv } = process.env;
 const target = sqlTarget(process.env);
 if (!target || !baseUrl || !apiKey) {
-  console.error("Set SQL_SERVER, SQL_DATABASE, GROCY_URL and GROCY_API_KEY. See \"Importing from Grocy\" in the README.");
+  console.error("Set SQL_SERVER and SQL_DATABASE (or SQL_CONNECTION_STRING for a trial run), GROCY_URL and GROCY_API_KEY. See \"Importing from Grocy\" in the README.");
   process.exit(1);
 }
 
