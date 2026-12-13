@@ -62,6 +62,9 @@ describe("servingsAndYield", () => {
     [{ recipeYieldQuantity: 2, recipeYield: "9-inch pans" }, null, "2 9-inch pans"],
     [{ recipeYield: "2 cups (4 servings)" }, 4, "2 cups (4 servings)"],
     [{ recipeYield: "makes 2 loaves, serves 8" }, 8, "makes 2 loaves, serves 8"],
+    [{ recipeYieldQuantity: 2, recipeYield: "8 oz jars" }, null, "2 8 oz jars"],
+    [{ recipeYieldQuantity: 1.5, recipeYield: "1 1/2 cups" }, null, "1 1/2 cups"],
+    [{ recipeYieldQuantity: 0.5, recipeYield: "½ cup" }, null, "½ cup"],
   ])("reads %j as %j servings and yield %j", (raw, servings, yieldText) => {
     expect(servingsAndYield(raw)).toEqual({ servings, yieldText });
   });
@@ -75,6 +78,38 @@ describe("recipe details", () => {
     expect(mapRecipe({ ...base, notes: [{ title: "Tip", text }] }, [])?.notes[0]?.text).toBe(
       "Use Sauce, see [the post](https://www.reddit.com/r/Cooking/abc).",
     );
+  });
+
+  it("turns recipe links into names in the description and steps too", () => {
+    const link = "[Sauce](/g/home/r/sauce)";
+    const mapped = mapRecipe({ ...base, description: `Goes with ${link}.`, recipeInstructions: [{ text: `Make ${link} first.` }] }, []);
+    expect(mapped).toMatchObject({ description: "Goes with Sauce.", steps: ["Make Sauce first."] });
+  });
+
+  const line = (originalText: string, quantity: number, unit: string | null, food: string, note = "") => {
+    const problems: string[] = [];
+    const item = { originalText, quantity, unit: unit === null ? null : { name: unit }, food: { name: food }, note };
+    mapRecipe({ ...base, recipeIngredient: [item] }, problems);
+    return problems;
+  };
+
+  it.each([
+    ["2 cloves garlic, minced", 2, "clove", "garlic", "minced"],
+    ["1½ cups of flour", 1.5, "cup", "flour", ""],
+    ["1 1/2 tablespoons olive oil", 1.5, "tbsp", "olive oil", ""],
+    ["3 tomatoes", 3, null, "tomato", ""],
+    ["¼ tsp salt", 0.25, "teaspoon", "salt", ""],
+  ])("says nothing when %j was carried whole", (original, quantity, unit, food, note) => {
+    expect(line(original, quantity, unit, food, note)).toEqual([]);
+  });
+
+  it.each([
+    ["1 cup flour, sifted", 1, "cup", "flour"],
+    ["1 (14 oz) can tomatoes", 1, "can", "tomatoes"],
+    ["2-3 cloves garlic", 2, "clove", "garlic"],
+    ["salt to taste", 0, null, "salt"],
+  ])("reports %j, which says more than was carried", (original, quantity, unit, food) => {
+    expect(line(original, quantity, unit, food)).toEqual([`Recipe "A": the ingredient wording "${original}" says more than what was carried over.`]);
   });
 
   it("reports a food's on-hand mark, which the kitchen app can't take over", () => {

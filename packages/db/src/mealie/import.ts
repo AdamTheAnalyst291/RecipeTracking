@@ -101,7 +101,6 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
   // What Mealie holds that has no place here, counted by kind: one report line each.
   const unplaced = new Map<string, string[]>();
   const addUnplaced = (kind: string, name: string) => unplaced.set(kind, [...(unplaced.get(kind) ?? []), name]);
-  const named = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}`;
 
   // 1. Foods
   for (const raw of data.foods) {
@@ -295,7 +294,7 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
   }
 
   for (const [kind, names] of [...unplaced].sort(([a], [b]) => a.localeCompare(b))) {
-    problems.push(`Not carried over from ${kind} (${names.length}: ${named(names)}).`);
+    problems.push(`Not carried over from ${kind} (${names.length}: ${names.join(", ")}).`);
   }
 
   return report;
@@ -314,5 +313,6 @@ export function formatReport(report: ImportReport): string {
     report.problems.length
       ? `\n${report.problems.length} thing(s) couldn't be carried over exactly:\n${report.problems.map((p) => `  - ${p}`).join("\n")}`
       : "\nNothing was left behind.",
+    "(Shopping lists and cookbooks aren't read by this import, so they aren't counted here.)",
   ].join("\n");
 }

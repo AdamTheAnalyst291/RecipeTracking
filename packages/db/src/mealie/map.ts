@@ -64,11 +64,19 @@ export function parseMinutes(value: unknown): number | null {
   return Math.round(Number(days?.[1] ?? 0) * 1440 + Number(hours?.[1] ?? 0) * 60 + Number(minutes?.[1] ?? 0));
 }
 
-/** Words that make a yield a number of servings rather than an amount. */
 /** The number that goes with a serving word: "serves 8", "4-6 servings". */
 const BESIDE_SERVINGS = /\b(?:serves|feeds|servings?:?|portions?:?)\s*(\d+)|(\d+)(?:\s*(?:-|–|to)\s*\d+)?\s*(?:servings?|portions?|people)\b/i;
 /** Words that open with a size, not a count: "9-inch pans", "9x13 pan". */
 const STARTS_WITH_SIZE = /^\d+(\.\d+)?(-[a-z]| ?[x×"]| ?(inch|in\.))/i;
+
+const FRACTIONS: Record<string, number> = { "½": 1 / 2, "⅓": 1 / 3, "⅔": 2 / 3, "¼": 1 / 4, "¾": 3 / 4, "⅛": 1 / 8 };
+/** The number words open with ("2", "1.5", "1 1/2", "1½"), or null. */
+function leadingNumber(words: string): number | null {
+  const slash = /^(?:(\d+)[ -])?(\d+)\/(\d+)/.exec(words);
+  if (slash) return Number(slash[1] ?? 0) + Number(slash[2]) / Number(slash[3]);
+  const [, whole, fraction] = /^(\d+(?:\.\d+)?)? ?([½⅓⅔¼¾⅛])?/.exec(words) ?? [];
+  return whole || fraction ? Number(whole ?? 0) + (FRACTIONS[fraction ?? ""] ?? 0) : null;
+}
 
 /**
  * Mealie's servings, and the yield as written when it says something else. Mealie keeps a
@@ -83,7 +91,9 @@ export function servingsAndYield(raw: Json): { servings: number | null; yieldTex
   const words = text(raw.recipeYield);
   const quantity = positive(raw.recipeYieldQuantity);
   const amount = quantity === null ? "" : String(Number(quantity.toFixed(3)));
-  const counted = /^[\d½⅓⅔¼¾⅛]/.test(words) && !STARTS_WITH_SIZE.test(words);
+  // The words already carry the amount only when they open with it: "1 1/2 cups", not "8 oz jars" for 2.
+  const leading = leadingNumber(words);
+  const counted = leading !== null && quantity !== null && Math.abs(leading - quantity) < 0.01 && !STARTS_WITH_SIZE.test(words);
   const written = words && amount && !counted ? `${amount} ${words}` : words || amount;
 
   const direct = positive(raw.recipeServings);
@@ -212,6 +222,46 @@ function fit(value: string, max: number, what: string, problems: Problems): stri
   return value.slice(0, max);
 }
 
+const FILLER_WORDS = new Set(["of", "a", "an", "the", "and", "or", "to"]);
+const NUMBER_OR_WORD = /\d+(?:[ -]+\d+\/\d+)|\d+\/\d+|\d+(?:\.\d+)?|\p{L}+/gu;
+
+/** A line's words and numbers, with "½" and accents written out so the two sides compare. */
+function tokens(s: string): { words: string[]; numbers: number[] } {
+  const plain = s.replace(/([½⅓⅔¼¾⅛])/g, " $1").normalize("NFKD").replace(/⁄/g, "/").replace(/\p{M}/gu, "").toLowerCase();
+  const found = plain.match(NUMBER_OR_WORD) ?? [];
+  return {
+    words: found.filter((t) => /^\p{L}/u.test(t)),
+    numbers: found.filter((t) => /^\d/.test(t)).map((t) => leadingNumber(t) ?? Number.NaN),
+  };
+}
+
+/**
+ * Whether the wording of an ingredient line says something that the quantity, unit, food and note
+ * don't. Compared word by word, so it errs towards reporting. (Mealie's "display" is rebuilt from
+ * those parts, so only "originalText" can hold more.)
+ */
+function saysMore(original: string, quantity: number | null, unit: unknown, food: unknown, note: string): boolean {
+  const names = (o: unknown) =>
+    isObject(o) ? [o.name, o.pluralName, o.abbreviation, o.pluralAbbreviation].map(text).filter(Boolean) : [];
+  const unitNames = names(unit).flatMap((name) => {
+    const canonical = UNIT_ALIASES[name.toLowerCase()] ?? name.toLowerCase();
+    return [name, canonical, ...Object.keys(UNIT_ALIASES).filter((alias) => UNIT_ALIASES[alias] === canonical)];
+  });
+  const kept = tokens([...names(food), ...unitNames, note].join(" , "));
+  const words = new Set(kept.words);
+  const numbers = [...(quantity === null ? [] : [quantity]), ...kept.numbers];
+
+  const said = tokens(original);
+  const carried = (w: string) =>
+    [w, `${w}s`, `${w}es`, w.replace(/s$/, ""), w.replace(/es$/, "")].some((form) => words.has(form));
+  if (said.words.some((w) => !FILLER_WORDS.has(w) && !carried(w))) return true;
+  return said.numbers.some((n) => {
+    const at = numbers.findIndex((m) => Math.abs(m - n) < 0.01);
+    if (at >= 0) numbers.splice(at, 1);
+    return at < 0;
+  });
+}
+
 /** Turns one Mealie recipe (full detail) into the kitchen app's shape; null when it has no usable name or id. */
 export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
   const mealieId = text(raw.id);
@@ -265,6 +315,10 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
       ingredients.push({ food: fit(line, 200, `${label} ingredient`, problems), quantity: null, unit: null, note: null });
       continue;
     }
+    const said = text(item.originalText);
+    if (said && saysMore(said, quantity, item.unit, item.food, note)) {
+      problems.push(`${label}: the ingredient wording "${said}" says more than what was carried over.`);
+    }
     ingredients.push({
       food: fit(foodName, 200, `${label} food`, problems),
       quantity,
@@ -275,7 +329,7 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
 
   const steps: string[] = [];
   for (const item of Array.isArray(raw.recipeInstructions) ? raw.recipeInstructions : []) {
-    const step = isObject(item) ? text(item.text) : "";
+    const step = isObject(item) ? withoutRecipeLinks(text(item.text)) : "";
     if (step) steps.push(fit(step, 4000, `${label} step ${steps.length + 1}`, problems));
   }
 
@@ -283,7 +337,7 @@ export function mapRecipe(raw: Json, problems: Problems): MappedRecipe | null {
   const fridgeDays = parseDays(extras.fridge_days);
   const freezerDays = parseDays(extras.freezer_days);
   const { servings, yieldText } = servingsAndYield(raw);
-  const description = text(raw.description);
+  const description = withoutRecipeLinks(text(raw.description));
 
   return {
     mealieId,

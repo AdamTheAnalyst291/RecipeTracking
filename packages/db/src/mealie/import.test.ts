@@ -123,6 +123,17 @@ describe.skipIf(!testServer)("import from Mealie", () => {
       expect(text).toMatch(kind);
     }
     expect(text).not.toMatch(/pluralName|fridge_days|recipeYield/);
+    expect(text).toMatch(/Shopping lists and cookbooks aren't read/);
+  });
+
+  it("names every affected recipe in the report, however many there are", async () => {
+    const fixture = loadFixture();
+    for (const recipe of fixture.recipes) recipe.image = "made-up";
+    const line = formatReport(await importMealie(pool, household, await read(fixture)))
+      .split("\n").find((l) => l.includes("recipes: an image"));
+    for (const name of ["Lentil Soup", "Plain Rice", "Test Sauce"]) expect(line).toContain(name);
+    expect(line).toMatch(/\(4: /);
+    expect(line).not.toContain("…");
   });
 
   it("changes nothing on a second run, and reports the same problems", async () => {

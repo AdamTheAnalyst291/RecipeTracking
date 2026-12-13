@@ -1,12 +1,14 @@
 import type { HttpRequest, HttpResponseInit } from "@azure/functions";
 import { parseRecipeInput, type RecipeListResponse, type UnitListResponse } from "@kitchen/shared";
 import type { AuthenticatedHandler } from "../auth.js";
-import { RecipeInputError, type RecipeStore } from "../recipes/store.js";
+import { RecipeInputError, type KeptField, type RecipeStore } from "../recipes/store.js";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const notFound: HttpResponseInit = { status: 404, jsonBody: { error: "No such recipe." } };
 const methodNotAllowed: HttpResponseInit = { status: 405, jsonBody: { error: "Method not allowed." } };
+
+const ADDED_FIELDS: readonly KeptField[] = ["description", "yieldText", "fridgeDays", "freezerDays", "notes"];
 
 async function readRecipe(request: HttpRequest) {
   let body: unknown;
@@ -19,7 +21,9 @@ async function readRecipe(request: HttpRequest) {
   if (!parsed.ok) {
     return { response: { status: 400, jsonBody: { error: "The recipe isn't valid.", errors: parsed.errors } } };
   }
-  return { input: parsed.value };
+  // A web app installed before these fields existed doesn't send them; an edit mustn't erase them.
+  const omitted = new Set(ADDED_FIELDS.filter((field) => !Object.hasOwn(body as object, field)));
+  return { input: parsed.value, omitted };
 }
 
 /**
@@ -72,7 +76,7 @@ export function createRecipeHandlers(getStore: () => RecipeStore | Promise<Recip
         case "PUT": {
           const read = await readRecipe(request);
           if (!read.input) return read.response;
-          const recipe = await store.replace(user, id, read.input);
+          const recipe = await store.replace(user, id, read.input, read.omitted);
           return recipe ? { status: 200, jsonBody: recipe } : notFound;
         }
         case "DELETE":
