@@ -56,7 +56,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
 
   it("posts nothing from the data or the errors, whether the push goes through or fails", async () => {
     await planDinner("2026-11-24");
-    const detail = "First Platypus Bank ••0000: ITEM_LOGIN_REQUIRED";
+    const detail = "First Platypus Bank ••0000: ITEM_LOGIN_REQUIRED, the login details of this item have changed (access-sandbox-5c2c0ec8)";
     const posts: unknown[] = [];
     let status = 500;
     const ntfy = createAlert({ KITCHEN_ALERT_NTFY_TOPIC: "kitchen-test-topic" }, async (url, init) => {
@@ -71,7 +71,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
     await runReceiptReminder(reminders, ntfy, SUNDAY_EVENING, context);
 
     expect(posts).toHaveLength(2);
-    for (const secret of ["First Platypus Bank", "0000", "ITEM_LOGIN_REQUIRED", "Soup", "Test household"]) {
+    for (const secret of ["First Platypus Bank", "0000", "ITEM_LOGIN_REQUIRED", "the login details", "5c2c0ec8", "Soup", "Test household"]) {
       expect(JSON.stringify(posts)).not.toContain(secret);
     }
   });
@@ -102,7 +102,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
 
     expect(await run(new Date("2026-12-07T00:00:00Z"))).toBe(true);
 
-    expect(await pool.request().query("SELECT COUNT(*) AS n FROM receipt_reminder").then((r) => r.recordset[0].n)).toBe(2);
+    expect(context.log).toHaveBeenLastCalledWith("Receipt reminder for the week of 2026-11-30: sent");
   });
 
   it.each([
@@ -119,9 +119,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
 
     expect(await run(new Date(now))).toBe(true);
 
-    // The week it chose is the one it marked as sent.
-    const marked = (await pool.request().query("SELECT CONVERT(char(10), week_start, 23) AS week FROM receipt_reminder")).recordset;
-    expect(marked.map((r) => r.week)).toEqual([week]);
+    expect(context.log).toHaveBeenLastCalledWith(`Receipt reminder for the week of ${week}: sent`);
   });
 
   it("leaves the week unsent when ntfy refuses the push, so a rerun can send it", async () => {

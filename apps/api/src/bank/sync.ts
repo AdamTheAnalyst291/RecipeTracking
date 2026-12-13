@@ -43,7 +43,7 @@ export async function syncBanks(deps: SyncDeps, options: { householdId?: string 
     items = await deps.banks.itemsToSync(options.householdId);
   } catch (error) {
     deps.log.error(`Bank sync couldn't list the banks: ${errorText(error)}`);
-    await sendFailureAlert(deps.alert, deps.log);
+    await sendBankSyncFailedAlert(deps.alert, deps.log);
     throw error;
   }
   summary.banks = items.length;
@@ -95,12 +95,12 @@ export async function syncBanks(deps: SyncDeps, options: { householdId?: string 
     }
   }
 
-  if (summary.failed > 0) await sendFailureAlert(deps.alert, deps.log);
+  if (summary.failed > 0) await sendBankSyncFailedAlert(deps.alert, deps.log);
   return summary;
 }
 
 /** The one phone alert for a failed sync. A push that fails is only logged. */
-export async function sendFailureAlert(alert: Alert, log: BankLog): Promise<void> {
+export async function sendBankSyncFailedAlert(alert: Alert, log: BankLog): Promise<void> {
   try {
     await alert("bankSyncFailed");
   } catch (error) {

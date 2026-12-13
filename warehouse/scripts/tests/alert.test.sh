@@ -32,7 +32,7 @@ EOF
 secrets=("First Platypus Bank" "0000" "the login details of this item have changed" "access-sandbox-5c2c0ec8" "AdamTheAnalyst291")
 detail="First Platypus Bank ••0000: the login details of this item have changed (access-sandbox-5c2c0ec8) https://github.com/AdamTheAnalyst291/RecipeTracking/actions/runs/1"
 
-# none_of <file>: no secret appears in it
+# none_of <file>: no secret appears in it. A real file, not a pipe: it is read once per secret.
 none_of() {
   local secret
   for secret in "${secrets[@]}"; do
@@ -43,6 +43,7 @@ none_of() {
 run() { # run [env assignments...]: runs alert.sh, keeping its output and exit code
   out="$(env PATH="$work/bin:$PATH" KEY_VAULT_NAME=kv-kitchen-dev-abc123 GITHUB_ACTIONS= "$@" bash "$script" "$detail" "$detail" 2>&1)"
   code=$?
+  printf '%s\n' "$out" > "$work/out"
 }
 
 check() { # check <name> <condition...>
@@ -57,7 +58,7 @@ check "posts the alert to the topic" grep -q "\[https://ntfy.sh/kitchen-01234567
 check "sends the fixed title" grep -qF "[Title: Warehouse build failed]" "$work/calls"
 check "sends the fixed message, which only says where to look" grep -qF "[--data-binary] [Open Warehouse nightly in GitHub Actions.]" "$work/calls"
 check "posts nothing the caller passed" none_of "$work/calls"
-check "prints nothing the caller passed" none_of <(printf '%s' "$out")
+check "prints nothing the caller passed" none_of "$work/out"
 check "exits 0" test "$code" -eq 0
 rm -rf "$work"
 
@@ -65,7 +66,7 @@ setup "kitchen-0123456789abcdef"
 run DRY_RUN=true
 check "a dry run reads no secret and sends nothing" test ! -s "$work/calls"
 check "a dry run says what it would send" grep -q "Would send.*Warehouse build failed" <<< "$out"
-check "a dry run prints nothing the caller passed" none_of <(printf '%s' "$out")
+check "a dry run prints nothing the caller passed" none_of "$work/out"
 check "a dry run exits 0" test "$code" -eq 0
 rm -rf "$work"
 
