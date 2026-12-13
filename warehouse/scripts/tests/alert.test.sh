@@ -27,8 +27,21 @@ EOF
   chmod +x "$work/bin/az" "$work/bin/curl"
 }
 
+# What a failing run knows and the alert must not carry: a bank, an account mask, a Plaid error,
+# a token and the repo's account. Passed as arguments, to prove nothing a caller says goes out.
+secrets=("First Platypus Bank" "0000" "the login details of this item have changed" "access-sandbox-5c2c0ec8" "AdamTheAnalyst291")
+detail="First Platypus Bank ••0000: the login details of this item have changed (access-sandbox-5c2c0ec8) https://github.com/AdamTheAnalyst291/RecipeTracking/actions/runs/1"
+
+# none_of <file>: no secret appears in it
+none_of() {
+  local secret
+  for secret in "${secrets[@]}"; do
+    if grep -qF -- "$secret" "$1"; then return 1; fi
+  done
+}
+
 run() { # run [env assignments...]: runs alert.sh, keeping its output and exit code
-  out="$(env PATH="$work/bin:$PATH" KEY_VAULT_NAME=kv-kitchen-dev-abc123 GITHUB_ACTIONS= "$@" bash "$script" "Warehouse build failed" "dbt build failed on Dev" 2>&1)"
+  out="$(env PATH="$work/bin:$PATH" KEY_VAULT_NAME=kv-kitchen-dev-abc123 GITHUB_ACTIONS= "$@" bash "$script" "$detail" "$detail" 2>&1)"
   code=$?
 }
 
@@ -41,7 +54,10 @@ setup "kitchen-0123456789abcdef"
 run
 check "reads the topic from the vault's ntfy-topic secret" grep -q "az keyvault secret show --vault-name kv-kitchen-dev-abc123 --name ntfy-topic" "$work/calls"
 check "posts the alert to the topic" grep -q "\[https://ntfy.sh/kitchen-0123456789abcdef\]" "$work/calls"
-check "sends the title and message" grep -q "\[Title: Warehouse build failed\].*\[dbt build failed on Dev\]\|\[dbt build failed on Dev\].*\[Title: Warehouse build failed\]" "$work/calls"
+check "sends the fixed title" grep -qF "[Title: Warehouse build failed]" "$work/calls"
+check "sends the fixed message, which only says where to look" grep -qF "[--data-binary] [Open Warehouse nightly in GitHub Actions.]" "$work/calls"
+check "posts nothing the caller passed" none_of "$work/calls"
+check "prints nothing the caller passed" none_of <(printf '%s' "$out")
 check "exits 0" test "$code" -eq 0
 rm -rf "$work"
 
@@ -49,6 +65,7 @@ setup "kitchen-0123456789abcdef"
 run DRY_RUN=true
 check "a dry run reads no secret and sends nothing" test ! -s "$work/calls"
 check "a dry run says what it would send" grep -q "Would send.*Warehouse build failed" <<< "$out"
+check "a dry run prints nothing the caller passed" none_of <(printf '%s' "$out")
 check "a dry run exits 0" test "$code" -eq 0
 rm -rf "$work"
 
@@ -71,10 +88,11 @@ rm -rf "$work"
 setup "kitchen-0123456789abcdef" 22
 run
 check "fails when ntfy refuses the alert" test "$code" -ne 0
+check "a refused alert posts nothing the caller passed" none_of "$work/calls"
 rm -rf "$work"
 
 setup "kitchen-0123456789abcdef"
-out="$(env PATH="$work/bin:$PATH" KEY_VAULT_NAME= bash "$script" "t" "m" 2>&1)"; code=$?
+out="$(env PATH="$work/bin:$PATH" KEY_VAULT_NAME= bash "$script" 2>&1)"; code=$?
 check "fails without KEY_VAULT_NAME" test "$code" -ne 0
 rm -rf "$work"
 

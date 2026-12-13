@@ -5,14 +5,19 @@
 # out of git and out of the logs. Needs `az` signed in as an identity that can read that
 # one secret.
 #
-#   KEY_VAULT_NAME=kv-kitchen-dev-abc123 bash warehouse/scripts/alert.sh "<title>" "<message>"
+# Knowing the name is also enough to read the messages and to post fake ones, so the alert's
+# text is fixed here (card SEC6): it takes no arguments, so no error, account or run link can
+# go out. It only says where to look, and never asks anyone to sign in or reconnect from the
+# notification itself. The details are in the run's log.
+#
+#   KEY_VAULT_NAME=kv-kitchen-dev-abc123 bash warehouse/scripts/alert.sh
 #
 # With DRY_RUN=true it prints what it would send and touches neither Key Vault nor ntfy.
 # Tests: warehouse/scripts/tests/alert.test.sh.
 set -euo pipefail
 
-title="${1:?Give a title}"
-message="${2:?Give a message}"
+title="Warehouse build failed"
+message="Open Warehouse nightly in GitHub Actions."
 : "${KEY_VAULT_NAME:?Set KEY_VAULT_NAME to the main Key Vault of the environment}"
 
 if [ "${DRY_RUN:-false}" = "true" ]; then

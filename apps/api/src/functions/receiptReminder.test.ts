@@ -2,6 +2,7 @@ import type { InvocationContext } from "@azure/functions";
 import { createMealPlan, createReceiptReminders, runMigrations, type MealPlan, type ReceiptReminders } from "@kitchen/db";
 import { createEmptyDatabase, testServer } from "@kitchen/db/test-database";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAlert, type Alert } from "../bank/alert.js";
 import { runReceiptReminder } from "./receiptReminder.js";
 
 // The timer fires Mondays 00:00 UTC, which is Sunday evening in US Central.
@@ -17,7 +18,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
   let recipe: string;
 
   const context = { log: vi.fn(), error: vi.fn() } as unknown as InvocationContext;
-  const alert = vi.fn(async (_title: string, _message: string) => {});
+  const alert = vi.fn<Alert>(async () => {});
   const run = (now = SUNDAY_EVENING) => runReceiptReminder(reminders, alert, now, context);
 
   async function id(query: string, params: Record<string, unknown> = {}): Promise<string> {
@@ -50,7 +51,29 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
     expect(await run()).toBe(true);
 
     expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert).toHaveBeenCalledWith("Log your receipts", "Meal plan active the week of 2026-11-23: log your receipts.");
+    expect(alert).toHaveBeenCalledWith("receiptReminder");
+  });
+
+  it("posts nothing from the data or the errors, whether the push goes through or fails", async () => {
+    await planDinner("2026-11-24");
+    const detail = "First Platypus Bank ••0000: ITEM_LOGIN_REQUIRED";
+    const posts: unknown[] = [];
+    let status = 500;
+    const ntfy = createAlert({ KITCHEN_ALERT_NTFY_TOPIC: "kitchen-test-topic" }, async (url, init) => {
+      posts.push({ url, init });
+      return new Response(detail, { status });
+    });
+    const stuck: ReceiptReminders = { ...reminders, release: () => Promise.reject(new Error(detail)) };
+
+    await expect(runReceiptReminder(stuck, ntfy, SUNDAY_EVENING, context)).rejects.toThrow("HTTP 500");
+    status = 200;
+    await pool.request().query("DELETE receipt_reminder");
+    await runReceiptReminder(reminders, ntfy, SUNDAY_EVENING, context);
+
+    expect(posts).toHaveLength(2);
+    for (const secret of ["First Platypus Bank", "0000", "ITEM_LOGIN_REQUIRED", "Soup", "Test household"]) {
+      expect(JSON.stringify(posts)).not.toContain(secret);
+    }
   });
 
   it("sends nothing for a week without a plan, whatever the weeks around it hold", async () => {
@@ -79,7 +102,7 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
 
     expect(await run(new Date("2026-12-07T00:00:00Z"))).toBe(true);
 
-    expect(alert).toHaveBeenLastCalledWith("Log your receipts", "Meal plan active the week of 2026-11-30: log your receipts.");
+    expect(await pool.request().query("SELECT COUNT(*) AS n FROM receipt_reminder").then((r) => r.recordset[0].n)).toBe(2);
   });
 
   it.each([
@@ -96,7 +119,9 @@ describe.skipIf(!testServer)("weekly receipt reminder", () => {
 
     expect(await run(new Date(now))).toBe(true);
 
-    expect(alert).toHaveBeenCalledWith("Log your receipts", `Meal plan active the week of ${week}: log your receipts.`);
+    // The week it chose is the one it marked as sent.
+    const marked = (await pool.request().query("SELECT CONVERT(char(10), week_start, 23) AS week FROM receipt_reminder")).recordset;
+    expect(marked.map((r) => r.week)).toEqual([week]);
   });
 
   it("leaves the week unsent when ntfy refuses the push, so a rerun can send it", async () => {
