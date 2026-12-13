@@ -1,9 +1,11 @@
 -- Every unit as a number of its kind's base unit: grams, millilitres or pieces. The app's
--- unit table already holds the factor between any two units of one kind.
+-- unit table already holds the factor between any two units of one kind. A clove, bunch and
+-- the like are each a kind of their own with one unit, which is its own base, so none is ever
+-- counted or priced as another.
 with base_units as (
     select unit_id, unit_abbreviation, unit_kind
     from {{ ref('stg_units') }}
-    where unit_abbreviation in ('g', 'ml', 'ea')
+    where unit_abbreviation in ('g', 'ml', 'ea') or unit_kind not in ('mass', 'volume', 'count')
 )
 
 select

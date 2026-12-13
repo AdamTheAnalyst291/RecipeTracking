@@ -5,7 +5,7 @@ version: 2
 
 models:
   - name: int_unit_to_base
-    description: Every unit as a number of its kind's base unit (g, ml or ea).
+    description: Every unit as a number of its kind's base unit (g, ml, ea, or itself for a kind with one unit, such as clove).
     columns:
       - name: unit_id
         description: The unit.

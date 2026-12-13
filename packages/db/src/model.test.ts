@@ -62,6 +62,16 @@ describe.skipIf(!testServer)("base model", () => {
     expect(Number(r.recordset[0].factor)).toBe(1000);
   });
 
+  it("gives every count-like unit a kind of its own, with no conversion to any other", async () => {
+    const units = ["ea", "clove", "bunch", "handful", "stick", "head", "knob", "rib", "serving"];
+    const list = units.map((u) => `'${u}'`).join(", ");
+    const r = await pool.request().query(`
+      SELECT COUNT(*) AS units, COUNT(DISTINCT kind) AS kinds,
+             (SELECT COUNT(*) FROM unit_conversion c JOIN unit u ON u.id = c.from_unit_id WHERE u.abbreviation IN (${list})) AS conversions
+      FROM unit WHERE abbreviation IN (${list})`);
+    expect(r.recordset[0]).toEqual({ units: units.length, kinds: units.length, conversions: 0 });
+  });
+
   it("only converts within one kind of unit", async () => {
     const r = await pool.request().query(`
       SELECT COUNT(*) AS n FROM unit_conversion c

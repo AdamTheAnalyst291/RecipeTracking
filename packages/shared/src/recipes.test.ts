@@ -3,6 +3,11 @@ import { parseRecipeInput } from "./recipes.js";
 
 const valid = {
   name: "  Lentil soup ",
+  description: "A made-up soup.",
+  yieldText: "6 cups",
+  fridgeDays: 4,
+  freezerDays: 0,
+  notes: [{ title: "Make first", text: "The made-up stock." }],
   servings: 4,
   totalMinutes: 45,
   sourceUrl: "https://example.com/lentil-soup",
@@ -33,7 +38,21 @@ describe("parseRecipeInput", () => {
   it("fills in what a bare recipe leaves out", () => {
     expect(parseRecipeInput({ name: "Toast" })).toEqual({
       ok: true,
-      value: { name: "Toast", servings: null, totalMinutes: null, sourceUrl: null, sourceCredit: null, tags: [], ingredients: [], steps: [] },
+      value: {
+        name: "Toast",
+        description: null,
+        servings: null,
+        yieldText: null,
+        totalMinutes: null,
+        fridgeDays: null,
+        freezerDays: null,
+        sourceUrl: null,
+        sourceCredit: null,
+        tags: [],
+        ingredients: [],
+        steps: [],
+        notes: [],
+      },
     });
   });
 
@@ -42,6 +61,14 @@ describe("parseRecipeInput", () => {
     ["no name", { ...valid, name: "   " }],
     ["a name that is too long", { ...valid, name: "x".repeat(201) }],
     ["zero servings", { ...valid, servings: 0 }],
+    ["negative fridge days", { ...valid, fridgeDays: -1 }],
+    ["fractional freezer days", { ...valid, freezerDays: 1.5 }],
+    ["more days than ten years", { ...valid, fridgeDays: 3651 }],
+    ["a description that is too long", { ...valid, description: "x".repeat(4001) }],
+    ["a yield that is too long", { ...valid, yieldText: "x".repeat(101) }],
+    ["a note with no text", { ...valid, notes: [{ title: "Variant", text: " " }] }],
+    ["too many notes", { ...valid, notes: Array.from({ length: 21 }, () => ({ title: null, text: "x" })) }],
+    ["notes that aren't a list", { ...valid, notes: "freeze it" }],
     ["fractional servings", { ...valid, servings: 2.5 }],
     ["a negative time", { ...valid, totalMinutes: -5 }],
     ["a source link that isn't http(s)", { ...valid, sourceUrl: "javascript:alert(1)" }],

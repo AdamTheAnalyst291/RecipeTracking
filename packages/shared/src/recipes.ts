@@ -8,16 +8,30 @@ export interface RecipeIngredient {
   note: string | null;
 }
 
+/** A note on a recipe, such as "Make first" or "Variant". */
+export interface RecipeNote {
+  title: string | null;
+  text: string;
+}
+
 /** What a person writes when they add or edit a recipe. */
 export interface RecipeInput {
   name: string;
+  description: string | null;
   servings: number | null;
+  /** An amount the recipe makes when that isn't servings, as written: "2 cups", "9 lb". */
+  yieldText: string | null;
   totalMinutes: number | null;
+  /** Days it keeps in the fridge. Null is unknown; 0 is not recommended. */
+  fridgeDays: number | null;
+  /** Days it keeps in the freezer. Null is unknown; 0 is not recommended. */
+  freezerDays: number | null;
   sourceUrl: string | null;
   sourceCredit: string | null;
   tags: string[];
   ingredients: RecipeIngredient[];
   steps: string[];
+  notes: RecipeNote[];
 }
 
 export interface Recipe extends RecipeInput {
@@ -61,7 +75,7 @@ export interface UnitListResponse {
 export type ParsedRecipe = { ok: true; value: RecipeInput } | { ok: false; errors: string[] };
 
 /** The most each recipe field holds: characters of text, lines of a list, or the largest number. */
-export const RECIPE_LIMITS = { name: 200, tag: 50, url: 2000, credit: 200, note: 500, step: 4000, lines: 200, number: 1_000_000 } as const;
+export const RECIPE_LIMITS = { name: 200, tag: 50, url: 2000, credit: 200, note: 500, step: 4000, lines: 200, number: 1_000_000, description: 4000, yield: 100, days: 3650, noteTitle: 200, noteText: 4000, notes: 20 } as const;
 const { name: MAX_NAME, tag: MAX_TAG, url: MAX_URL, credit: MAX_CREDIT, note: MAX_NOTE, step: MAX_STEP, lines: MAX_LINES, number: MAX_NUMBER } = RECIPE_LIMITS;
 
 type Fields = Record<string, unknown>;
@@ -99,10 +113,10 @@ export function parseRecipeInput(body: unknown): ParsedRecipe {
     return trimmed;
   };
 
-  const wholeNumber = (value: unknown, label: string, min: number): number | null => {
+  const wholeNumber = (value: unknown, label: string, min: number, max: number = MAX_NUMBER): number | null => {
     if (value === undefined || value === null) return null;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > MAX_NUMBER) {
-      errors.push(`${label} must be a whole number of at least ${min}.`);
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+      errors.push(`${label} must be a whole number from ${min} to ${max}.`);
       return null;
     }
     return value;
@@ -118,6 +132,10 @@ export function parseRecipeInput(body: unknown): ParsedRecipe {
   };
 
   const name = text(input.name, "Name", MAX_NAME, true);
+  const description = text(input.description, "Description", RECIPE_LIMITS.description, false);
+  const yieldText = text(input.yieldText, "Yield", RECIPE_LIMITS.yield, false);
+  const fridgeDays = wholeNumber(input.fridgeDays, "Fridge days", 0, RECIPE_LIMITS.days);
+  const freezerDays = wholeNumber(input.freezerDays, "Freezer days", 0, RECIPE_LIMITS.days);
   const servings = wholeNumber(input.servings, "Servings", 1);
   const totalMinutes = wholeNumber(input.totalMinutes, "Total time", 0);
   const sourceCredit = text(input.sourceCredit, "Credit", MAX_CREDIT, false);
@@ -170,6 +188,27 @@ export function parseRecipeInput(body: unknown): ParsedRecipe {
     if (step !== null) steps.push(step);
   });
 
+  const notes: RecipeNote[] = [];
+  const rawNotes = input.notes ?? [];
+  if (!Array.isArray(rawNotes) || rawNotes.length > RECIPE_LIMITS.notes) {
+    errors.push(`Notes must be a list of at most ${RECIPE_LIMITS.notes}.`);
+  } else {
+    rawNotes.forEach((raw: unknown, i) => {
+      const label = `Note ${i + 1}`;
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        errors.push(`${label} must be an object.`);
+        return;
+      }
+      const note = raw as Fields;
+      const title = text(note.title, `${label}'s title`, RECIPE_LIMITS.noteTitle, false);
+      const body = text(note.text, `${label}'s text`, RECIPE_LIMITS.noteText, true);
+      if (body !== null) notes.push({ title, text: body });
+    });
+  }
+
   if (errors.length > 0 || name === null) return { ok: false, errors };
-  return { ok: true, value: { name, servings, totalMinutes, sourceUrl, sourceCredit, tags, ingredients, steps } };
+  return {
+    ok: true,
+    value: { name, description, servings, yieldText, totalMinutes, fridgeDays, freezerDays, sourceUrl, sourceCredit, tags, ingredients, steps, notes },
+  };
 }

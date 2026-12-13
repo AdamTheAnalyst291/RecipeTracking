@@ -15,9 +15,10 @@ export const MCP_LIMITS = {
   ingredients: 60,
   steps: 40,
   tags: 20,
+  notes: 20,
   /** Characters in a name, tag, note or other short text. */
   text: 300,
-  /** Characters in one recipe step. */
+  /** Characters in one recipe step, description or note. */
   stepText: 2000,
   /** Characters in a search the caller sends. */
   search: 100,

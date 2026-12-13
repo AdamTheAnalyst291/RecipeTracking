@@ -7,6 +7,8 @@ const KG = { unitId: "kg", unit: "kg", kind: "mass" };
 const TBSP = { unitId: "tbsp", unit: "tbsp", kind: "volume" };
 const TSP = { unitId: "tsp", unit: "tsp", kind: "volume" };
 const EA = { unitId: "ea", unit: "ea", kind: "count" };
+const CLOVE = { unitId: "clove", unit: "clove", kind: "clove" };
+const HEAD = { unitId: "head", unit: "head", kind: "head" };
 
 const factors: Record<string, number> = { "kg>g": 1000, "g>kg": 0.001, "tbsp>tsp": 3, "tsp>tbsp": 1 / 3 };
 const convert = (from: string, to: string): number | undefined => (from === to ? 1 : factors[`${from}>${to}`]);
@@ -63,6 +65,12 @@ describe("calculateNeeds", () => {
   it("doesn't take stock counted in another kind of unit off the need", () => {
     const needs = calculateNeeds([line("Onion", 2, EA, 1, 1)], [stock("Onion", 500, G)], convert);
     expect(summary(needs)).toEqual(["Onion: 2 ea"]);
+  });
+
+  it("never adds cloves to heads, or takes either off the other or off a bare count", () => {
+    const lines = [line("Garlic", 3, CLOVE, 1, 1), line("Garlic", 1, HEAD, 1, 1), line("Garlic", 2, null, 1, 1), line("Garlic", 1, EA, 1, 1)];
+    const needs = calculateNeeds(lines, [stock("Garlic", 2, CLOVE)], convert);
+    expect(summary(needs).sort()).toEqual(["Garlic: 1 clove", "Garlic: 1 ea", "Garlic: 1 head", "Garlic: 2"]);
   });
 
   it("takes stock counted in each off a line written with no unit", () => {

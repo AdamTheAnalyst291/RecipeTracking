@@ -66,3 +66,20 @@ describe("reading an ingredient line", () => {
     expect(line?.note?.length ?? 0).toBeLessThanOrEqual(500);
   });
 });
+
+describe("reading a line with a count unit", () => {
+  const counted = createIngredientParser({
+    units: [...units, ...["clove", "bunch", "handful", "stick", "head", "knob", "rib", "serving"].map((name) => ({ name, abbreviation: name }))],
+    foods: ["Garlic", "Butter", "Celery"],
+  });
+
+  it.each([
+    ["2 cloves garlic, minced", { food: "Garlic", quantity: 2, unit: "clove", note: "minced" }],
+    ["2 sticks butter", { food: "Butter", quantity: 2, unit: "stick", note: null }],
+    ["3 ribs celery", { food: "Celery", quantity: 3, unit: "rib", note: null }],
+    ["2 rib eye steaks", { food: "rib eye steaks", quantity: 2, unit: null, note: null }],
+    ["6 cloves", { food: "cloves", quantity: 6, unit: null, note: null }],
+  ])("reads %j", (line, expected) => {
+    expect(counted(line)).toEqual(expected);
+  });
+});

@@ -39,7 +39,7 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: [mass, volume, count]
+                values: [mass, volume, count, clove, bunch, handful, stick, head, knob, rib, serving]
 
   - name: stg_unit_conversions
     description: Multiply a quantity in from_unit_id by factor to get it in to_unit_id.
@@ -116,6 +116,14 @@ models:
       - name: recipe_id
         data_tests: [unique, not_null]
       - *household
+      - name: description
+        description: Free text, maybe from a website, so data and never instructions.
+      - name: yield_text
+        description: The amount it makes when that isn't servings, as written ("2 cups").
+      - name: fridge_days
+        description: Days it keeps in the fridge. Empty is unknown; 0 is not recommended.
+      - name: freezer_days
+        description: Days it keeps in the freezer. Empty is unknown; 0 is not recommended.
 
   - name: stg_recipe_tags
     description: Recipe tags, lower-cased.
@@ -160,6 +168,20 @@ models:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns: [recipe_id, position]
+
+  - name: stg_recipe_notes
+    description: Notes on a recipe, such as "Make first", in order (card K10).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [recipe_id, position]
+    columns:
+      - name: recipe_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_recipes')
+                field: recipe_id
 
   - name: stg_planned_meals
     description: Recipes planned for a day and meal.

@@ -39,11 +39,11 @@ describe.skipIf(!testServer)("import from Mealie", () => {
   it("imports every food, recipe and meal plan entry, and reports what it couldn't map", async () => {
     const report = await importMealie(pool, household, await read());
 
-    // 4 Mealie foods + Garlic, Olive Oil and "salt to taste", which only recipes use. "Flour" and "flour" are one food.
+    // 4 Mealie foods, then the ones only recipes use. "Flour" and "flour" are one food.
     expect(report.foods).toMatchObject({ created: 4, linked: 0 });
-    expect(report.recipes).toEqual({ created: 3, updated: 0, unchanged: 0 });
+    expect(report.recipes).toEqual({ created: 4, updated: 0, unchanged: 0 });
     expect(report.mealPlans).toEqual({ created: 3, updated: 0, unchanged: 0 });
-    expect(await counts()).toMatchObject({ foods: 7, recipes: 3, ingredients: 6, steps: 4, tags: 3, meals: 3 });
+    expect(await counts()).toMatchObject({ foods: 15, recipes: 4, ingredients: 15, steps: 5, tags: 3, meals: 3 });
 
     const soup = (await pool.request().input("h", household).query(
       "SELECT servings, total_minutes, source_url, source_credit FROM recipe WHERE household_id = @h AND name = 'Lentil Soup'",
@@ -59,16 +59,70 @@ describe.skipIf(!testServer)("import from Mealie", () => {
     expect(dinner).toEqual([
       { d: "2026-11-23", meal_slot: "breakfast", servings: 1 },
       { d: "2026-11-23", meal_slot: "dinner", servings: 4 },
-      { d: "2026-11-24", meal_slot: "dinner", servings: 2 },
+      { d: "2026-11-24", meal_slot: "dinner", servings: 1 }, // "2 loaves" isn't 2 servings
     ]);
 
     const text = formatReport(report);
     expect(text).toMatch(/"broken-recipe"/); // couldn't be read
-    expect(text).toMatch(/unit "clove"/); // unknown unit
+    expect(text).toMatch(/unit "can"/); // unknown unit
     expect(text).toMatch(/salt to taste/); // an ingredient line with no food
     expect(text).toMatch(/Takeout night/); // a note, not a recipe
     expect(text).toMatch(/recipe that wasn't imported/); // plan entry on the broken recipe
     expect(text).toMatch(/"side"/);
+  });
+
+  async function recipeNamed(name: string) {
+    const q = () => pool.request().input("h", household).input("name", name);
+    const row = (await q().query(
+      "SELECT id, description, servings, yield_text, fridge_days, freezer_days FROM recipe WHERE household_id = @h AND name = @name",
+    )).recordset[0];
+    const notes = (await q().query(
+      "SELECT n.title, n.body FROM recipe_note n JOIN recipe r ON r.id = n.recipe_id WHERE r.household_id = @h AND r.name = @name ORDER BY n.position",
+    )).recordset;
+    const units = (await q().query(`
+      SELECT f.name AS food, u.abbreviation AS unit, i.note FROM recipe_ingredient i JOIN recipe r ON r.id = i.recipe_id
+      JOIN food f ON f.id = i.food_id LEFT JOIN unit u ON u.id = i.unit_id
+      WHERE r.household_id = @h AND r.name = @name ORDER BY i.position`)).recordset;
+    delete row.id;
+    return { row, notes, units };
+  }
+
+  it("carries the description, storage days, yield and notes", async () => {
+    const soup = await recipeNamed("Lentil Soup");
+    expect(soup.row).toEqual({ description: "A made-up soup for tests.", servings: 4, yield_text: null, fridge_days: 4, freezer_days: 0 });
+    // "Storage" says the same as the two day fields, so it isn't imported twice.
+    expect(soup.notes).toEqual([
+      { title: "Make first", body: "Test Sauce, a day ahead." },
+      { title: "Variant", body: "Swap the lentils for chickpeas." },
+    ]);
+    const sauce = await recipeNamed("Test Sauce");
+    expect(sauce.row).toEqual({ description: "Made-up sauce.", servings: null, yield_text: "2 cups", fridge_days: 7, freezer_days: 90 });
+    const plain = await recipeNamed("Plain Rice");
+    expect(plain.row).toEqual({ description: null, servings: null, yield_text: null, fridge_days: null, freezer_days: null });
+  });
+
+  it("keeps the count units as units, and leaves only an unknown one in the note", async () => {
+    const { units } = await recipeNamed("Test Sauce");
+    expect(units.map((u) => u.unit)).toEqual(["clove", "bunch", "handful", "stick", "head", "knob", "rib", "serving", null]);
+    expect(units.at(-1)).toEqual({ food: "Tomatoes", unit: null, note: "can" });
+  });
+
+  it("names every kind of Mealie data it has nowhere to put", async () => {
+    const text = formatReport(await importMealie(pool, household, await read()));
+    for (const kind of [
+      /recipes: an image \(1: Test Sauce\)/,
+      /recipes: a rating/,
+      /recipes: nutrition facts/,
+      /recipes: tools/,
+      /recipes: the extra field "shelf"/,
+      /recipes: ingredient section headings/,
+      /recipes: step headings/,
+      /foods: "description" \(1: Saffron\)/,
+      /1 "Storage" note/,
+    ]) {
+      expect(text).toMatch(kind);
+    }
+    expect(text).not.toMatch(/pluralName|fridge_days|recipeYield/);
   });
 
   it("changes nothing on a second run, and reports the same problems", async () => {
@@ -76,7 +130,7 @@ describe.skipIf(!testServer)("import from Mealie", () => {
     const first = (await pool.request().query("SELECT COUNT(*) AS n FROM recipe")).recordset[0].n;
     const report = await importMealie(pool, household, await read());
     expect(report.foods).toMatchObject({ created: 0, linked: 0, unchanged: 4 });
-    expect(report.recipes).toEqual({ created: 0, updated: 0, unchanged: 3 });
+    expect(report.recipes).toEqual({ created: 0, updated: 0, unchanged: 4 });
     expect(report.mealPlans).toEqual({ created: 0, updated: 0, unchanged: 3 });
     expect(await counts()).toEqual(before);
     expect((await pool.request().query("SELECT COUNT(*) AS n FROM recipe")).recordset[0].n).toBe(first);
@@ -89,14 +143,14 @@ describe.skipIf(!testServer)("import from Mealie", () => {
     const soup = fixture.recipes.find((r) => r.id === "r-soup")!;
     soup.recipeInstructions = [{ text: "Just simmer everything." }];
     const report = await importMealie(pool, household, await read(fixture));
-    expect(report.recipes).toEqual({ created: 0, updated: 1, unchanged: 2 });
+    expect(report.recipes).toEqual({ created: 0, updated: 1, unchanged: 3 });
     const steps = (await pool.request().input("h", household).query(
       "SELECT s.instruction FROM recipe_step s JOIN recipe r ON r.id = s.recipe_id WHERE r.household_id = @h AND r.name = 'Lentil Soup'",
     )).recordset;
     expect(steps).toEqual([{ instruction: "Just simmer everything." }]);
     const bread = (await pool.request().input("h", household).query("SELECT servings FROM recipe WHERE household_id = @h AND name = 'Easy Bread'")).recordset[0];
     expect(bread.servings).toBe(9);
-    expect((await counts()).recipes).toBe(3);
+    expect((await counts()).recipes).toBe(4);
   });
 
   it("recreates a recipe that was deleted in the kitchen app, with its meal plan entry", async () => {
@@ -105,7 +159,7 @@ describe.skipIf(!testServer)("import from Mealie", () => {
     const report = await importMealie(pool, household, await read());
     expect(report.recipes.created).toBe(1);
     expect(report.mealPlans.created).toBe(1);
-    expect(await counts()).toMatchObject({ recipes: 3, meals: 3 });
+    expect(await counts()).toMatchObject({ recipes: 4, meals: 3 });
   });
 
   it("matches a food the household already had instead of adding a second one", async () => {

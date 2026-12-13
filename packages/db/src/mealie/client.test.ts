@@ -21,7 +21,7 @@ describe("the Mealie client", () => {
     const { fetch } = fakeMealie();
     const data = await readMealie(createMealieClient({ baseUrl: "http://mealie.test", token: "t", fetch }));
     expect(data.foods).toHaveLength(4);
-    expect(data.recipes).toHaveLength(3);
+    expect(data.recipes).toHaveLength(4);
     expect(data.mealPlans).toHaveLength(5);
     expect(data.problems).toHaveLength(1);
     expect(data.problems[0]).toMatch(/Recipe "broken-recipe"/);

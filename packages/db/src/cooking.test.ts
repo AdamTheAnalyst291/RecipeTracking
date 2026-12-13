@@ -133,6 +133,17 @@ describe.skipIf(!testServer)("cooking a recipe", () => {
     expect(await events(h)).toHaveLength(1);
   });
 
+  it("leaves a product counted in each, or in heads, alone when the recipe asks for cloves", async () => {
+    const h = await newHousehold();
+    const { recipeId, foods } = await newRecipe(h, 1, [{ food: "Garlic", quantity: 3, unit: "clove" }]);
+    const each = await pantry.addProduct(h, { foodId: foods.Garlic!, unitId: unit.ea!, name: "Garlic, loose", stockQuantity: 5 });
+    const heads = await pantry.addProduct(h, { foodId: foods.Garlic!, unitId: unit.head!, name: "Garlic heads", stockQuantity: 2 });
+    const result = await cooking.cook(h, recipeId);
+    expect(result).toMatchObject({ used: [], shortfalls: [] });
+    expect(await stockOf(h, each.id)).toBe(5);
+    expect(await stockOf(h, heads.id)).toBe(2);
+  });
+
   it("never lets stock go below zero, and says what ran short", async () => {
     const h = await newHousehold();
     const { recipeId, foods } = await newRecipe(h, 2, [{ food: "Flour", quantity: 500, unit: "g" }]);

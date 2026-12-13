@@ -145,7 +145,8 @@ export function createIngredientParser({ units, foods }: Known): (line: string) 
     }
     if (unit === null && quantity !== null && words.length > 1) {
       const one = unitFor(words[0] ?? "");
-      if (one !== undefined) {
+      // "2 rib eye steaks" are steaks, not two ribs of anything.
+      if (one !== undefined && !(one === "rib" && words[1]?.toLowerCase() === "eye")) {
         unit = one;
         words = words.slice(1);
       }

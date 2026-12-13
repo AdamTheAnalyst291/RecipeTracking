@@ -3,13 +3,20 @@
     { "id": "f-flour", "name": "Flour" },
     { "id": "f-onion", "name": "Onion" },
     { "id": "f-lentils", "name": "Red Lentils" },
-    { "id": "f-saffron", "name": "Saffron" }
+    { "id": "f-saffron", "name": "Saffron", "description": "The made-up expensive one.", "pluralName": "Saffron" }
   ],
   "recipes": [
     {
       "id": "r-soup",
       "slug": "lentil-soup",
       "name": "Lentil Soup",
+      "description": "A made-up soup for tests.",
+      "extras": { "fridge_days": "4", "freezer_days": "0" },
+      "notes": [
+        { "title": "Make first", "text": "[Test Sauce](/g/home/r/test-sauce), a day ahead." },
+        { "title": "Variant", "text": "Swap the lentils for chickpeas." },
+        { "title": "Storage", "text": "Fridge 4 days. Don't freeze." }
+      ],
       "recipeServings": 4,
       "totalTime": "1 Hour 15 Minutes",
       "orgURL": "https://www.example-cooking.test/lentil-soup",
@@ -37,6 +44,33 @@
         { "quantity": 2, "unit": { "name": "tablespoons", "abbreviation": "tbsp" }, "food": { "name": "Olive Oil" }, "note": "" }
       ],
       "recipeInstructions": [{ "text": "Mix." }, { "text": "Bake." }]
+    },
+    {
+      "id": "r-sauce",
+      "slug": "test-sauce",
+      "name": "Test Sauce",
+      "description": "Made-up sauce.",
+      "recipeServings": 0,
+      "recipeYieldQuantity": 2,
+      "recipeYield": "cups",
+      "extras": { "fridge_days": "7", "freezer_days": "90", "shelf": "door" },
+      "image": "abcd",
+      "rating": 5,
+      "nutrition": { "calories": "120", "fatContent": null },
+      "tools": [{ "name": "Blender" }],
+      "notes": [],
+      "recipeIngredient": [
+        { "title": "Base", "quantity": 3, "unit": { "name": "clove" }, "food": { "name": "Garlic" }, "note": "" },
+        { "quantity": 1, "unit": { "name": "bunches" }, "food": { "name": "Cilantro" }, "note": "" },
+        { "quantity": 2, "unit": { "name": "Handful" }, "food": { "name": "Basil" }, "note": "" },
+        { "quantity": 1, "unit": { "name": "stick" }, "food": { "name": "Butter" }, "note": "" },
+        { "quantity": 1, "unit": { "name": "head" }, "food": { "name": "Lettuce" }, "note": "" },
+        { "quantity": 1, "unit": { "name": "knob" }, "food": { "name": "Ginger" }, "note": "" },
+        { "quantity": 2, "unit": { "name": "ribs" }, "food": { "name": "Celery" }, "note": "" },
+        { "quantity": 4, "unit": { "name": "serving" }, "food": { "name": "Rice" }, "note": "" },
+        { "quantity": 1, "unit": { "name": "can" }, "food": { "name": "Tomatoes" }, "note": "" }
+      ],
+      "recipeInstructions": [{ "title": "Blend", "text": "Blend it all." }]
     },
     {
       "id": "r-plain",

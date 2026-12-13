@@ -6,13 +6,18 @@ const api = "https://api.example.net";
 const getToken = () => Promise.resolve("token-123");
 const input: RecipeInput = {
   name: "Toast",
+  description: null,
   servings: 1,
+  yieldText: null,
   totalMinutes: 5,
+  fridgeDays: null,
+  freezerDays: null,
   sourceUrl: null,
   sourceCredit: null,
   tags: [],
   ingredients: [],
   steps: ["Toast."],
+  notes: [],
 };
 const recipe: Recipe = { ...input, id: "11111111-1111-4111-8111-111111111111" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
