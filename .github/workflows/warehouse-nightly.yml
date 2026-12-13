@@ -70,8 +70,7 @@ jobs:
         env:
           DRY_RUN: "true"
           KEY_VAULT_NAME: kv-kitchen-${{ matrix.environment }}-dryrun
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash warehouse/scripts/alert.sh "Warehouse build failed (${{ matrix.environment }})" "dbt build failed, see $RUN_URL"
+        run: bash warehouse/scripts/alert.sh
 
       - run: bash warehouse/scripts/tests/alert.test.sh
 
@@ -154,6 +153,4 @@ jobs:
 
       - name: Send a phone alert
         if: failure()
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash warehouse/scripts/alert.sh "Warehouse build failed (${{ matrix.environment }})" "dbt build failed, see $RUN_URL"
+        run: bash warehouse/scripts/alert.sh

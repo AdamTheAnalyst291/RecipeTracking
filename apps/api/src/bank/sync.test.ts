@@ -3,6 +3,7 @@ import { createBanks, createMoney, runMigrations, type Banks, type Money, type P
 import { createEmptyDatabase, testServer } from "@kitchen/db/test-database";
 import type sql from "mssql";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAlert } from "./alert.js";
 import { PlaidApiError, type PlaidChanges, type PlaidClient } from "./plaid.js";
 import { syncBanks, type SyncDeps } from "./sync.js";
 import type { TokenVault } from "./vault.js";
@@ -53,6 +54,12 @@ function fakePlaid(byCursor: Record<string, PlaidChanges | Error>) {
   return client;
 }
 
+// Everything a failing run knows that must stay off the public ntfy topic: the bank, an
+// account mask, Plaid's error text and code, and the access token.
+const SECRETS = ["First Platypus Bank", "Plaid Checking", "0000", "the login details of this item have changed", "ITEM_LOGIN_REQUIRED", ACCESS, "5c2c0ec8"];
+const DETAIL = `First Platypus Bank Plaid Checking ••0000: the login details of this item have changed (access_token=${ACCESS})`;
+const GENERIC = { title: "Kitchen bank sync failed", body: "Bank sync failed. Open Money → Banks." };
+
 const first = changesFrom(fixture.first);
 const incremental = changesFrom(fixture.incremental);
 
@@ -64,7 +71,12 @@ describe.skipIf(!testServer)("daily bank sync", () => {
   let household: string;
   let bankId: string;
   let logs: string[];
-  let alerts: { title: string; message: string }[];
+  /** What would have been posted to ntfy: the real sender, over a fake fetch. */
+  let posts: { url: string; init: RequestInit | undefined }[];
+  const sent = () => posts.map((p) => ({ title: (p.init?.headers as Record<string, string>).Title, body: p.init?.body }));
+  const expectNothingSecretPosted = () => {
+    for (const secret of SECRETS) expect(JSON.stringify(posts)).not.toContain(secret);
+  };
 
   const vault: TokenVault = {
     save: vi.fn(),
@@ -81,9 +93,10 @@ describe.skipIf(!testServer)("daily bank sync", () => {
       money,
       plaid: () => plaid,
       vault,
-      alert: async (title, message) => {
-        alerts.push({ title, message });
-      },
+      alert: createAlert({ KITCHEN_ALERT_NTFY_TOPIC: "kitchen-test-topic" }, async (url, init) => {
+        posts.push({ url, init });
+        return new Response("{}");
+      }),
       log: { info: (m) => logs.push(m), error: (m) => logs.push(m) },
     };
   }
@@ -104,7 +117,7 @@ describe.skipIf(!testServer)("daily bank sync", () => {
 
   beforeEach(async () => {
     logs = [];
-    alerts = [];
+    posts = [];
     household = (await pool.request().query("INSERT household (name) OUTPUT inserted.id VALUES ('Test household')")).recordset[0].id;
     // What connecting through Link leaves: the bank, its accounts, and no cursor yet.
     await money.importPlaid(household, { accounts: first.accounts, transactions: [] });
@@ -127,7 +140,7 @@ describe.skipIf(!testServer)("daily bank sync", () => {
     expect(grocer).toMatchObject({ amountCents: -6412, payee: "Sample Grocer", account: "Plaid Checking" });
     expect((await banks.item(household, bankId)).cursor).toBe("cursor-1");
     expect((await banks.list(household))[0]?.lastRun).toMatchObject({ ok: true, added: 4, updated: 0, withdrawn: 0 });
-    expect(alerts).toEqual([]);
+    expect(posts).toEqual([]);
   });
 
   it("incremental sync: adds what posted, updates what changed, and reports a withdrawn transaction without deleting it", async () => {
@@ -145,7 +158,7 @@ describe.skipIf(!testServer)("daily bank sync", () => {
     expect(bank?.lastRun).toMatchObject({ ok: true, added: 2, updated: 1, withdrawn: 1 });
     expect((await banks.item(household, bankId)).cursor).toBe("cursor-2");
     // Withdrawn isn't a failure, so no alert.
-    expect(alerts).toEqual([]);
+    expect(posts).toEqual([]);
   });
 
   it("a rerun with the same changes adds no duplicates", async () => {
@@ -159,10 +172,10 @@ describe.skipIf(!testServer)("daily bank sync", () => {
     expect(await count()).toBe(4);
   });
 
-  it("a failure leaves the cursor where it was, records the run, and sends a phone alert", async () => {
+  it("a failure leaves the cursor where it was, records the run, and sends a generic phone alert", async () => {
     const plaid = fakePlaid({
       "(none)": first,
-      "cursor-1": new PlaidApiError(400, "ITEM_LOGIN_REQUIRED", "ITEM_ERROR", "the login details of this item have changed"),
+      "cursor-1": new PlaidApiError(400, "ITEM_LOGIN_REQUIRED", "ITEM_ERROR", DETAIL),
     });
     await syncBanks(deps(plaid), { householdId: household });
     const summary = await syncBanks(deps(plaid), { householdId: household });
@@ -171,22 +184,23 @@ describe.skipIf(!testServer)("daily bank sync", () => {
     expect((await banks.item(household, bankId)).cursor).toBe("cursor-1");
     const [bank] = await banks.list(household);
     expect(bank).toMatchObject({ needsReconnect: true, lastRun: { ok: false, errorCode: "ITEM_LOGIN_REQUIRED" } });
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]?.title).toMatch(/bank sync failed/i);
-    expect(alerts[0]?.message).toContain("First Platypus Bank");
-    expect(alerts[0]?.message).toContain("ITEM_LOGIN_REQUIRED");
-    expect(alerts[0]?.message).toMatch(/Reconnect/);
+    // The details stay in the app and the log.
+    expect(bank?.lastRun?.message).toContain("the login details of this item have changed");
+    expect(logs.join("\n")).toContain("First Platypus Bank");
+    expect(sent()).toEqual([GENERIC]);
+    expectNothingSecretPosted();
   });
 
   it("a failure while saving the rows leaves the cursor where it was too", async () => {
     const plaid = fakePlaid({ "(none)": first });
-    const failingMoney: Money = { ...money, importPlaid: async () => Promise.reject(new Error("the database went away")) };
+    const failingMoney: Money = { ...money, importPlaid: async () => Promise.reject(new Error(DETAIL)) };
     const summary = await syncBanks({ ...deps(plaid), money: failingMoney }, { householdId: household });
 
     expect(summary.failed).toBe(1);
     expect((await banks.item(household, bankId)).cursor).toBeNull();
     expect(await count()).toBe(0);
-    expect(alerts[0]?.message).toContain("the database went away");
+    expect(sent()).toEqual([GENERIC]);
+    expectNothingSecretPosted();
   });
 
   it("a failure to start (Plaid isn't configured) still sends an alert", async () => {
@@ -194,13 +208,23 @@ describe.skipIf(!testServer)("daily bank sync", () => {
       {
         ...deps(fakePlaid({})),
         plaid: () => {
-          throw new Error("PLAID_SECRET is not set");
+          throw new Error(DETAIL);
         },
       },
       { householdId: household },
     );
     expect(summary.failed).toBe(1);
-    expect(alerts[0]?.message).toContain("PLAID_SECRET is not set");
+    expect(sent()).toEqual([GENERIC]);
+    expectNothingSecretPosted();
+  });
+
+  it("a failure to list the banks sends the same generic alert, then rethrows", async () => {
+    const stuck: Banks = { ...banks, itemsToSync: () => Promise.reject(new Error(DETAIL)) };
+
+    await expect(syncBanks({ ...deps(fakePlaid({})), banks: stuck }, { householdId: household })).rejects.toThrow("First Platypus Bank");
+
+    expect(sent()).toEqual([GENERIC]);
+    expectNothingSecretPosted();
   });
 
   it("a failed alert is logged and doesn't undo the saved run", async () => {
@@ -217,9 +241,9 @@ describe.skipIf(!testServer)("daily bank sync", () => {
     await syncBanks(deps(plaid), { householdId: household });
     const summary = await syncBanks(deps(plaid), { householdId: household });
 
-    const everything = JSON.stringify({ logs, alerts, summary, banks: await banks.list(household) });
+    const everything = JSON.stringify({ logs, posts, summary, banks: await banks.list(household) });
     expect(everything).not.toContain(ACCESS);
     expect(everything).not.toContain("5c2c0ec8");
-    expect(alerts[0]?.message).toContain("request failed");
+    expect(sent()).toEqual([GENERIC]);
   });
 });
