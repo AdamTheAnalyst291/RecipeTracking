@@ -33,7 +33,8 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 
 ### Running the board
 
-- When Adam says **"run the board"**, the parent starts a child for each startable `Claude can do` card, oldest milestone first, and starts the next one after each merge. It stops when nothing is startable or everything left needs Adam, and reports what's waiting on him. Nothing runs on a schedule.
+- When Adam says **"run the board"**, the parent starts a child for each startable `Claude can do` card, oldest milestone first, and starts the next one after each merge. It closes cards out first (see "Closing out cards"). It stops when nothing is startable, everything left needs Adam, or the limit below is reached, and reports what's waiting on him. Nothing runs on a schedule.
+- **Limit (ADR-36):** while more than 5 cards wait on Adam, no new card starts. A card waits on Adam when its PR is merged and its next unchecked step is an `[Adam]` step he can do now. A card that unblocks a waiting check or fixes something broken may still start, and Adam can override the limit for any card.
 - At most two children run at once, each on its own files.
 - Each child runs locally in its own git worktree, branched from the latest `main`, with a fresh context. The brief gives the card URL and lists the steps below.
 - Models (ADR-29, refined by ADR-35). Every session has Claude Opus 5.5 as its advisor, from `advisorModel` in the committed `.claude/settings.json`. The parent picks each child's main model with `start_session`'s `model` and says which tier it chose in the brief:
@@ -77,9 +78,19 @@ The parent passes on to Adam whatever only he can decide.
   - a `code-review` run against `main` covers the repo's standards and the card
 - **Files Adam merges himself:** `.github/`, `infra/`, database migrations and grants, money and Plaid code, authentication (sign-in, OAuth, the MCP auth layer), and these agent rules (`CLAUDE.md`, `docs/agents/`). `.github/CODEOWNERS` lists them, and `main` won't merge a PR touching any of them until Adam approves it on GitHub, whatever its labels say (ADR-33).
 - **Auto-merge:** a PR whose card has the `Auto-merge OK` label and touches none of those files merges once CI and the review pass. The parent turns on GitHub auto-merge for it and tells Adam in one line.
-- **Everything else:** the parent reports the result to Adam in one short message, recommending merge or fix first. Nothing is posted on GitHub unless Adam asks.
+- **Everything else:** the parent reports the result to Adam in one short message, recommending merge or fix first, and naming anything he must do after the merge. Nothing is posted on GitHub unless Adam asks.
 - Findings go back to the child that built the card, which fixes them on the same branch and reports again. Children never merge.
 - After a merge, the card stays out of Done until its `[Adam] Verify` step is checked.
+
+### Closing out cards (ADR-36)
+
+The parent does this at "run the board", before starting any child, and again after each merge. It needs no go-ahead.
+
+1. On each card in Doing, tick the steps that a merged PR or a deploy run proves. Where a step mixes a proven action with an unproven one, split it and tick the proven part.
+2. Set `Needs Adam` or `Claude can do` from the next unchecked step, and remove the other.
+3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`) and, until S3, the result of the laptop's "Mealie" scheduled tasks (read only). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
+4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat). He never has to open Trello.
+5. When he says what passed, tick those steps and add a dated comment with what he saw. Never tick a step before it could have happened.
 
 ### Accounts (ADR-33)
 

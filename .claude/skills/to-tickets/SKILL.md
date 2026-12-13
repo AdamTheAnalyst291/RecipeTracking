@@ -57,7 +57,7 @@ Iterate until the user approves the breakdown.
 
 ### 5. Publish the tickets to the configured tracker
 
-Publish the approved tickets. This repo uses Trello: follow `docs/agents/issue-tracker.md` (one card per ticket, `Needs:` lines for blocking edges, a Steps checklist per card). In general **how** depends on the tracker; the tickets are the same either way, only the shape of the blocking edges changes:
+Publish the approved tickets. This repo uses Trello: follow `docs/agents/issue-tracker.md` (one card per ticket, `Needs:` lines for blocking edges, a Steps checklist per card, one action per `[Adam]` step, a Verify that can be done at merge). <!-- RecipeTracking adaptation, ADR-36 --> In general **how** depends on the tracker; the tickets are the same either way, only the shape of the blocking edges changes:
 
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below: one ticket per file, never a single combined file.
 - **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). Apply the `ready-for-agent` label (`Claude can do` on Trello) unless instructed otherwise; the tickets are agent-grabbable by construction.
