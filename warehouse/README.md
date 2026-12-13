@@ -52,7 +52,7 @@ One consequence for W3: a reader with `SELECT` on `marts` alone can read the mar
 ## CI
 
 - **Pull request workflow, "dbt build against fixtures"**: runs `scripts/fixture-build.sh`. It applies the migrations to a throwaway SQL Server and loads `fixtures/fixture-data.sql`. Then it runs `dbt build` twice as a login that has only the warehouse builder grants. Last, it breaks one row to prove the tests catch it.
-- **Warehouse nightly** (`.github/workflows/warehouse-nightly.yml`): at 08:40 UTC it runs `dbt build --target azure` against Dev. When a build fails it sends a phone alert through ntfy (`scripts/alert.sh`). The alert goes to the topic in the vault's `ntfy-topic` secret, the same one the bank sync uses. On pull requests, and from **Run workflow** with *dry run* ticked, it does a dry run instead: it installs dbt, parses the project for the Azure target, lists what would build and shows the alert, but signs in to nothing.
+- **Warehouse nightly** (`.github/workflows/warehouse-nightly.yml`): at 08:40 UTC it runs `dbt build --target azure` against Dev. When a build fails it sends a phone alert through ntfy (`scripts/alert.sh`). The alert goes to the topic in the vault's `ntfy-topic` secret, the same one the bank sync uses. Its text is fixed and carries no error or run link; open the run in GitHub Actions for those. On pull requests, and from **Run workflow** with *dry run* ticked, it does a dry run instead: it installs dbt, parses the project for the Azure target, lists what would build and shows the alert, but signs in to nothing.
 
 Setup steps for Adam are in `infra/README.md`, under "Warehouse".
 

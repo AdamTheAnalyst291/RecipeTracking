@@ -9,7 +9,8 @@ import type { TokenVault } from "./vault.js";
  * from Plaid's /transactions/sync, saved through money's Plaid import (posted only, matched by
  * Plaid's transaction id so a rerun never duplicates). The cursor moves only after the rows
  * are saved, so a failed run is retried in full the next time. Transactions the bank withdrew
- * are recorded for a person to check, never deleted. Any failure sends one phone alert.
+ * are recorded for a person to check, never deleted. Any failure sends one phone alert, which
+ * says nothing about what failed (see alert.ts): that is on the bank's row and in the log.
  */
 export interface SyncDeps {
   banks: Banks;
@@ -36,14 +37,13 @@ const CHUNK = 5000; // money's import takes at most this many at once
 
 export async function syncBanks(deps: SyncDeps, options: { householdId?: string } = {}): Promise<SyncSummary> {
   const summary: SyncSummary = { banks: 0, failed: 0, added: 0, updated: 0, withdrawn: 0 };
-  const failures: string[] = [];
 
   let items: BankItem[];
   try {
     items = await deps.banks.itemsToSync(options.householdId);
   } catch (error) {
     deps.log.error(`Bank sync couldn't list the banks: ${errorText(error)}`);
-    await sendAlert(deps, [`Couldn't start: ${errorText(error)}`]);
+    await sendBankSyncFailedAlert(deps.alert, deps.log);
     throw error;
   }
   summary.banks = items.length;
@@ -92,18 +92,18 @@ export async function syncBanks(deps: SyncDeps, options: { householdId?: string 
       } catch (saveError) {
         deps.log.error(`Bank sync ${name}: couldn't save the failed run: ${errorText(saveError, [token])}`);
       }
-      failures.push(`${name}: ${message}${needsReconnect ? " Open Money, then Banks, and press Reconnect." : ""}`);
     }
   }
 
-  if (failures.length > 0) await sendAlert(deps, failures);
+  if (summary.failed > 0) await sendBankSyncFailedAlert(deps.alert, deps.log);
   return summary;
 }
 
-async function sendAlert(deps: SyncDeps, lines: string[]): Promise<void> {
+/** The one phone alert for a failed sync. A push that fails is only logged. */
+export async function sendBankSyncFailedAlert(alert: Alert, log: BankLog): Promise<void> {
   try {
-    await deps.alert("Kitchen bank sync failed", lines.join("\n"));
+    await alert("bankSyncFailed");
   } catch (error) {
-    deps.log.error(`Bank sync couldn't send the phone alert: ${errorText(error)}`);
+    log.error(`Bank sync couldn't send the phone alert: ${errorText(error)}`);
   }
 }

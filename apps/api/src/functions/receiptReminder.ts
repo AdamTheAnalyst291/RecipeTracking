@@ -49,7 +49,7 @@ export async function runReceiptReminder(reminders: ReceiptReminders, alert: Ale
   }
   try {
     // One topic, so one push whoever planned.
-    await alert("Log your receipts", `Meal plan active the week of ${week}: log your receipts.`);
+    await alert("receiptReminder");
   } catch (error) {
     // A failure to unmark is only logged, so the reason the push failed is what's thrown.
     await reminders.release(households, week).catch((e: unknown) => context.error(`Receipt reminder couldn't unmark the week of ${week}: ${errorText(e)}`));

@@ -1,6 +1,6 @@
 import { app } from "@azure/functions";
-import { syncBanks } from "./bank/sync.js";
-import { errorText, functionLog } from "./bank/log.js";
+import { runBankSyncTimer } from "./bank/timer.js";
+import { functionLog } from "./bank/log.js";
 import { bankServices } from "./bank/services.js";
 import { banksForJobs, pantryForJobs, receiptRemindersForJobs } from "./database.js";
 import { runPantrySnapshot } from "./functions/pantry.js";
@@ -32,21 +32,7 @@ app.timer("bankSync", {
   schedule: "0 0 11 * * *",
   runOnStartup: false,
   handler: async (_timer, context) => {
-    let stores: Awaited<ReturnType<typeof banksForJobs>>;
-    try {
-      stores = await banksForJobs();
-    } catch (error) {
-      // No database means no sync at all, which is worth a phone alert too.
-      context.error(`Bank sync couldn't reach the database: ${errorText(error)}`);
-      await services.alert("Kitchen bank sync failed", "Couldn't reach the database; nothing was synced.").catch((e: unknown) => context.error(`Bank sync couldn't send the phone alert: ${errorText(e)}`));
-      throw error;
-    }
-    const summary = await syncBanks({
-      ...stores,
-      ...services,
-      log: functionLog(context),
-    });
-    context.log(`Bank sync: ${summary.banks} bank(s), ${summary.failed} failed, ${summary.added} new, ${summary.updated} updated, ${summary.withdrawn} withdrawn`);
+    await runBankSyncTimer(banksForJobs, services, functionLog(context));
   },
 });
 
