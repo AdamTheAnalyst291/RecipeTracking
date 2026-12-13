@@ -1,6 +1,6 @@
 import mssql from "mssql";
 import type { MealieExport } from "./client.js";
-import { fingerprint, mapMealPlanEntry, mapRecipe, matchUnit, type MappedMeal, type MappedRecipe } from "./map.js";
+import { fingerprint, mapMealPlanEntry, mapRecipe, matchUnit, unplacedInFood, unplacedInRecipe, type MappedMeal, type MappedRecipe } from "./map.js";
 
 const GUID = mssql.UniqueIdentifier;
 
@@ -98,8 +98,14 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
     return { id, created };
   }
 
+  // What Mealie holds that has no place here, counted by kind: one report line each.
+  const unplaced = new Map<string, string[]>();
+  const addUnplaced = (kind: string, name: string) => unplaced.set(kind, [...(unplaced.get(kind) ?? []), name]);
+  const named = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}`;
+
   // 1. Foods
   for (const raw of data.foods) {
+    for (const key of unplacedInFood(raw)) addUnplaced(`foods: "${key}"`, String(raw.name ?? raw.id));
     const externalId = typeof raw.id === "string" ? raw.id : "";
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
     if (!externalId || !name || name.length > 200) {
@@ -136,6 +142,7 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
   for (const raw of data.recipes) {
     const recipe = mapRecipe(raw, problems);
     if (!recipe) continue;
+    for (const kind of unplacedInRecipe(raw)) addUnplaced(`recipes: ${kind}`, recipe.name);
     // A unit the unit table doesn't have is kept in the ingredient's note instead.
     const ingredients = recipe.ingredients.map((i) => {
       if (i.unit === null) return { ...i, unitId: null as string | null };
@@ -156,7 +163,11 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
         const fields = (r: mssql.Request) =>
           r
             .input("name", mssql.NVarChar(200), recipe.name)
+            .input("description", mssql.NVarChar(4000), recipe.description)
             .input("servings", mssql.Int, recipe.servings)
+            .input("yield", mssql.NVarChar(100), recipe.yieldText)
+            .input("fridge", mssql.Int, recipe.fridgeDays)
+            .input("freezer", mssql.Int, recipe.freezerDays)
             .input("minutes", mssql.Int, recipe.totalMinutes)
             .input("url", mssql.NVarChar(2000), recipe.sourceUrl)
             .input("credit", mssql.NVarChar(200), recipe.sourceCredit);
@@ -164,17 +175,18 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
         if (known && present) {
           localId = known.localId;
           await fields(h(tx).input("id", GUID, localId)).query(
-            `UPDATE recipe SET name = @name, servings = @servings, total_minutes = @minutes, source_url = @url,
+            `UPDATE recipe SET name = @name, description = @description, servings = @servings, yield_text = @yield,
+               total_minutes = @minutes, fridge_days = @fridge, freezer_days = @freezer, source_url = @url,
                source_credit = @credit, updated_at = SYSUTCDATETIME() WHERE id = @id AND household_id = @h`,
           );
-          for (const table of ["recipe_tag", "recipe_ingredient", "recipe_step"]) {
+          for (const table of ["recipe_tag", "recipe_ingredient", "recipe_step", "recipe_note"]) {
             await request(tx).input("id", GUID, localId).query(`DELETE ${table} WHERE recipe_id = @id`);
           }
           report.recipes.updated++;
         } else {
           const added = await fields(h(tx)).query(
-            `INSERT recipe (household_id, name, servings, total_minutes, source_url, source_credit)
-             OUTPUT inserted.id VALUES (@h, @name, @servings, @minutes, @url, @credit)`,
+            `INSERT recipe (household_id, name, description, servings, yield_text, total_minutes, fridge_days, freezer_days, source_url, source_credit)
+             OUTPUT inserted.id VALUES (@h, @name, @description, @servings, @yield, @minutes, @fridge, @freezer, @url, @credit)`,
           );
           localId = added.recordset[0].id as string;
           report.recipes.created++;
@@ -219,6 +231,13 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
         .input("text", mssql.NVarChar(4000), instruction)
         .query("INSERT recipe_step (recipe_id, position, instruction) VALUES (@id, @pos, @text)");
     }
+    for (const [i, entry] of recipe.notes.entries()) {
+      await part()
+        .input("pos", mssql.Int, i + 1)
+        .input("title", mssql.NVarChar(200), entry.title)
+        .input("body", mssql.NVarChar(4000), entry.text)
+        .query("INSERT recipe_note (recipe_id, position, title, body) VALUES (@id, @pos, @title, @body)");
+    }
   }
 
   // 3. Meal plans. A recipe imported on an earlier run counts too.
@@ -232,6 +251,9 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
   for (const raw of data.mealPlans) {
     const meal: MappedMeal | null = mapMealPlanEntry(raw, problems);
     if (!meal) continue;
+    for (const key of ["title", "text"] as const) {
+      if (typeof raw[key] === "string" && raw[key].trim()) addUnplaced(`meal plan entries: "${key}"`, meal.date);
+    }
     const recipeId = await recipeLocalId(meal.mealieRecipeId);
     if (!recipeId) {
       problems.push(`Meal plan entry ${meal.date} (${meal.slot}) uses a recipe that wasn't imported, so it was skipped.`);
@@ -270,6 +292,10 @@ export async function importMealie(pool: mssql.ConnectionPool, householdId: stri
     } catch (error) {
       problems.push(`Meal plan entry ${meal.date} (${meal.slot}) couldn't be imported: ${errorText(error)}`);
     }
+  }
+
+  for (const [kind, names] of [...unplaced].sort(([a], [b]) => a.localeCompare(b))) {
+    problems.push(`Not carried over from ${kind} (${names.length}: ${named(names)}).`);
   }
 
   return report;

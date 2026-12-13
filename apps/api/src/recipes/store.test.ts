@@ -7,13 +7,18 @@ import { createSqlRecipeStore, type RecipeStore } from "./store.js";
 
 const toast: RecipeInput = {
   name: "Toast",
+  description: null,
   servings: 1,
+  yieldText: null,
   totalMinutes: 5,
+  fridgeDays: null,
+  freezerDays: null,
   sourceUrl: null,
   sourceCredit: null,
   tags: [],
   ingredients: [{ food: "Bread", quantity: 2, unit: "ea", note: null }],
   steps: ["Toast the bread."],
+  notes: [],
 };
 
 const user = (objectId: string, members: string[]): SignedInUser => ({
@@ -55,6 +60,35 @@ describe.skipIf(!testServer)("SQL recipe store households", () => {
 
     expect(await store.get(householdA2, made.id)).toEqual(made);
     expect((await store.list(householdA2)).map((r) => r.id)).toContain(made.id);
+  });
+
+  it("keeps the description, storage days, yield and notes, and replaces them", async () => {
+    const sauce: RecipeInput = {
+      ...toast,
+      name: "Sauce",
+      description: "A made-up sauce.",
+      yieldText: "2 cups",
+      fridgeDays: 7,
+      freezerDays: 0,
+      ingredients: [{ food: "Garlic", quantity: 3, unit: "clove", note: null }],
+      notes: [
+        { title: "Make first", text: "The stock." },
+        { title: null, text: "Keeps its colour." },
+      ],
+    };
+    const made = await store.create(householdA1, sauce);
+    expect(made).toEqual({ ...sauce, id: made.id });
+
+    const changed = { ...sauce, freezerDays: null, notes: [{ title: "Variant", text: "Add chilli." }] };
+    expect(await store.replace(householdA1, made.id, changed)).toEqual({ ...changed, id: made.id });
+  });
+
+  it("takes a unit's plural, and lists weights and volumes before what is counted", async () => {
+    const made = await store.create(householdA1, { ...toast, ingredients: [{ food: "Garlic", quantity: 2, unit: "Cloves", note: null }] });
+    expect(made.ingredients[0]?.unit).toBe("clove");
+    const units = (await store.units()).map((u) => u.abbreviation);
+    expect(units.indexOf("g")).toBeLessThan(units.indexOf("cup"));
+    expect(units.indexOf("cup")).toBeLessThan(units.indexOf("bunch"));
   });
 
   it("keeps another household's recipes out of sight and out of reach", async () => {

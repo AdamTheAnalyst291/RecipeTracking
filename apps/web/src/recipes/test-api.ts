@@ -5,8 +5,12 @@ import { RecipeApiError, type RecipeApi } from "./api.js";
 export const lentilSoup: Recipe = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Lentil soup",
+  description: "A made-up soup.",
   servings: 4,
+  yieldText: null,
   totalMinutes: 45,
+  fridgeDays: 4,
+  freezerDays: 0,
   sourceUrl: "https://example.com/lentil-soup",
   sourceCredit: "Made-up Cookbook",
   tags: ["quick", "soup"],
@@ -15,18 +19,27 @@ export const lentilSoup: Recipe = {
     { food: "Salt", quantity: null, unit: null, note: null },
   ],
   steps: ["Simmer the lentils.", "Season and serve."],
+  notes: [
+    { title: "Variant", text: "Use chickpeas instead." },
+    { title: "Make first", text: "The made-up stock." },
+  ],
 };
 
 export const flatbread: Recipe = {
   id: "22222222-2222-4222-8222-222222222222",
   name: "Flatbread",
+  description: null,
   servings: null,
+  yieldText: "8 flatbreads",
   totalMinutes: 20,
+  fridgeDays: null,
+  freezerDays: null,
   sourceUrl: null,
   sourceCredit: null,
   tags: ["bread"],
   ingredients: [{ food: "Flour", quantity: 250, unit: "g", note: null }],
   steps: ["Mix.", "Fry."],
+  notes: [],
 };
 
 export const units: Unit[] = [

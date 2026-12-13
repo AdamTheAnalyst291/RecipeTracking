@@ -36,6 +36,8 @@ sources:
         description: A recipe's ingredients, in order.
       - name: recipe_step
         description: A recipe's steps, in order.
+      - name: recipe_note
+        description: Notes on a recipe, in order (card K10).
       - name: planned_meal
         description: A recipe planned for a day and meal.
       - name: receipt

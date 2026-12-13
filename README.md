@@ -5,27 +5,124 @@ Two halves live in this repo while the move happens (ADR-25):
 - **The new kitchen app** (`apps/`, `packages/`): a pnpm + turbo monorepo that will replace Mealie, Grocy and Actual Budget. `apps/web` is React + Vite, `apps/api` is Azure Functions on Node 24, and `packages/shared` holds types both use. From the repo root: `pnpm install`, then `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`. CI (`.github/workflows/pull-request.yml`) runs the same on each pull request. Sign-in is Microsoft Entra, for household members only; `infra/README.md` ("Sign-in") has the one-time setup. Locally, `apps/web/public/config.json` leaves sign-in off; to try it against Dev, fill in its `auth` block with Dev's client ID and tenant ID, and don't commit them.
 - **The legacy laptop setup** (`legacy/`): everything below. It is still the live system until switch-over (card S3), then it is deleted. Run its commands from the repo root as `.\legacy\mealie.cmd <command>`.
 
+## Reaching the database from your laptop (the imports)
+
+The imports run on the laptop, because Mealie and Grocy only run there. The database doesn't normally let you in: its only Entra admin is the deploy identity, you aren't a database user, and the firewall lets in Azure services only. So for one sitting you make yourself the admin and let your laptop's address through, run the imports, and put both back. It takes two windows:
+
+- **Cloud Shell**: [shell.azure.com](https://shell.azure.com), choose **Bash**, signed in as yourself. It changes the server.
+- **Laptop**: a PowerShell window at the repo root. It runs the imports.
+
+**What stops working while you are the admin:** deploys to that environment. **Don't approve or start a Deploy Prod run** (for Dev: don't merge anything) until you've finished step D. A deploy's Terraform step would make the deploy identity admin again in the middle of your import. The app, the bank sync and the weekly backup sign in as their own database users, so they carry on.
+
+**Never run `az sql server ad-admin delete`.** With no admin at all, Entra sign-in stops working for the whole server, the app included.
+
+For Dev, use `env=dev` in the blocks below and `kitchen-github-dev` as the admin's name.
+
+### A. Before you start
+
+1. The change you're importing for must be deployed (Prod: a **Deploy Prod** run since the last merge), and you must have signed in to that environment's app once, so your household exists.
+2. **Laptop:** bring the repo up to date.
+
+   ```powershell
+   git switch main; git pull; pnpm install --frozen-lockfile
+   ```
+
+3. **Laptop:** find the address Azure will see, and copy it.
+
+   ```powershell
+   Invoke-RestMethod https://api.ipify.org
+   ```
+
+### B. Let yourself in (Cloud Shell)
+
+4. Record who the admin is now. **Copy the output into a note**: step D puts back exactly this.
+
+   ```bash
+   env=prod; rg=rg-kitchen-$env
+   srv=$(az sql server list -g $rg --query "[0].name" -o tsv)
+   az sql server ad-admin list -g $rg -s "$srv" --query "[0].{name:login, id:sid}" -o table
+   ```
+
+   The name should be `kitchen-github-prod`. If it is you, an earlier sitting wasn't put back: do step 12 first (its Terraform makes the deploy identity admin again), then start here again.
+5. Make yourself the admin and let your laptop in. Put the address from step 3 in the first line.
+
+   ```bash
+   ip=PASTE_THE_ADDRESS
+   upn=$(az ad signed-in-user show --query userPrincipalName -o tsv)
+   me=$(az ad signed-in-user show --query id -o tsv)
+   az sql server ad-admin create -g $rg -s "$srv" --display-name "$upn" --object-id "$me"
+   az sql server firewall-rule create -g $rg -s "$srv" -n laptop-import --start-ip-address "$ip" --end-ip-address "$ip"
+   echo "SQL_SERVER=$srv.database.windows.net  tenant=$(az account show --query tenantId -o tsv)"
+   ```
+
+   Keep the last line's two values for step 6.
+
+### C. Sign in on the laptop and run the imports
+
+6. **Laptop:** sign in, and point the imports at the database. Replace the two values with step 5's.
+
+   ```powershell
+   az login --tenant PASTE_THE_TENANT
+   $env:SQL_SERVER = "PASTE_THE_SERVER.database.windows.net"
+   $env:SQL_DATABASE = "sqldb-kitchen-app"
+   ```
+
+   Only if the database has more than one household, also set `$env:KITCHEN_HOUSEHOLD_ID`.
+7. Run the imports: [Mealie](#importing-from-mealie-one-time-card-k3) first, then [Grocy](#importing-from-grocy-one-time-card-k5). A new firewall rule or admin can take a few minutes to take effect, so if the first try is refused, wait five minutes and run it again.
+
+### D. Put everything back (do this even if an import failed)
+
+8. **Laptop:** sign out and clear the settings.
+
+   ```powershell
+   az logout
+   Remove-Item Env:SQL_SERVER, Env:SQL_DATABASE, Env:KITCHEN_HOUSEHOLD_ID, Env:MEALIE_TOKEN, Env:GROCY_API_KEY -ErrorAction SilentlyContinue
+   ```
+
+9. **Cloud Shell:** remove the firewall rule. If the shell timed out, run the first two lines of step 4 again first.
+
+   ```bash
+   az sql server firewall-rule delete -g $rg -s "$srv" -n laptop-import
+   ```
+
+10. **Cloud Shell:** make the deploy identity the admin again, with the ID you noted in step 4.
+
+    ```bash
+    az sql server ad-admin create -g $rg -s "$srv" --display-name kitchen-github-$env --object-id PASTE_THE_ID_FROM_STEP_4
+    ```
+
+11. **Cloud Shell:** check. The admin's name and ID must match your note, and the only firewall rule should be `AllowAzureServices` (a `gh-...` rule belongs to a job running right now).
+
+    ```bash
+    az sql server ad-admin list -g $rg -s "$srv" --query "[0].{name:login, id:sid}" -o table
+    az sql server firewall-rule list -g $rg -s "$srv" --query "[].name" -o tsv
+    ```
+
+12. **Proof:** in GitHub, run **Actions → Deploy Prod → Run workflow** on `main` and approve it (for Dev, **Deploy Dev**). Its **Apply the migrations** step signs in as the deploy identity, so a green run means it's back. Its `terraform plan` shouldn't list a change to the SQL server's administrator; if it does, the apply corrects it.
+
 ## Importing from Mealie (one time, card K3)
 
-`pnpm --filter @kitchen/db import:mealie` copies your foods, recipes (name, servings, time, source, tags, ingredients, steps) and meal plan from the running Mealie into the kitchen database. It only reads Mealie (GET requests, enforced in code and tested) and never deletes a recipe, food or planned meal. A recipe that changed in Mealie since the last run has its tags, ingredients and steps rewritten from Mealie, so do your edits to it in Mealie until switch-over. Foods renamed in Mealie are not renamed again. It is safe to run again: each Mealie item is remembered (table `import_source`), so a second run skips what hasn't changed, updates what changed in Mealie and doesn't duplicate. Edits you made in the kitchen app to an unchanged recipe are kept.
+`pnpm --filter @kitchen/db import:mealie` copies your foods, recipes and meal plan from the running Mealie into the kitchen database. A recipe brings its name, description, servings, yield (when it makes an amount, such as "2 cups"), time, fridge and freezer days, source, tags, ingredients, steps and notes such as "Make first". Shopping lists and cookbooks aren't read at all, so the report says nothing about them. A "Storage" note is left out when both day fields are filled in (the report names those recipes; its words aren't compared with the days). It only reads Mealie (GET requests, enforced in code and tested) and never deletes a recipe, food or planned meal. A recipe that changed in Mealie since the last run is rewritten from Mealie, so do your edits to it in Mealie until switch-over. Foods renamed in Mealie are not renamed again. It is safe to run again: each Mealie item is remembered (table `import_source`), so a second run skips what hasn't changed, updates what changed in Mealie and doesn't duplicate. Edits you made in the kitchen app to an unchanged recipe are kept.
 
 Run it against **Dev first**, read the report, then run it against Prod at switch-over (card S3).
 
-1. **Mealie token.** Start Mealie (`.\legacy\mealie.cmd start`), open http://localhost:9925, click your name → **Profile** → **API Tokens**, make one called `kitchen-import` and copy it. Don't save it in a file in the repo.
-2. **Sign in to Azure** (the import uses your Entra sign-in, no database password): `az login`, to the account that can reach the database. The database must already have the latest migrations (a deploy applies them) and you must have signed in to the app once, so your household exists.
-3. **Set the environment** in the terminal you'll run it from (PowerShell):
+1. **Get into the database**: steps 1–6 [above](#reaching-the-database-from-your-laptop-the-imports).
+2. **Mealie token.** Start Mealie (`.\legacy\mealie.cmd start`), open http://localhost:9925, click your name → **Profile** → **API Tokens**, make one called `kitchen-import` and copy it. Don't save it in a file in the repo.
+3. **Set the environment** in the same laptop window:
 
    ```powershell
    $env:MEALIE_URL = "http://localhost:9925"
-   $env:MEALIE_TOKEN = "<the token from step 1>"
-   $env:SQL_SERVER = "<server>.database.windows.net"   # Dev's SQL server; Prod's at switch-over
-   $env:SQL_DATABASE = "<database name>"
+   $env:MEALIE_TOKEN = "<the token from step 2>"
    ```
 
-   Dev's and Prod's server and database names are in the Azure portal (resource group `rg-kitchen-dev` / `rg-kitchen-prod`) and in `infra/README.md`. Only if the database has more than one household, also set `$env:KITCHEN_HOUSEHOLD_ID`.
-4. **Run it** from the repo root: `pnpm --filter @kitchen/db import:mealie`.
-5. **Read the report.** It lists how many foods, recipes and meal plan entries were new, updated or unchanged, then anything it couldn't carry over exactly: recipes Mealie wouldn't return, units that aren't in the unit table (kept in the ingredient's note), ingredient lines with no food (the whole line became a food), meal plan notes that aren't recipes (skipped), and sides/desserts (planned as dinner). Fix those by hand in the app if you care, or in Mealie and run again.
-6. Clear the token afterwards: `Remove-Item Env:MEALIE_TOKEN`, and delete it in Mealie once switch-over is done.
+4. **Run it** from the repo root:
+
+   ```powershell
+   pnpm --filter @kitchen/db import:mealie
+   ```
+
+5. **Read the report.** It lists how many foods, recipes and meal plan entries were new, updated or unchanged, then anything it couldn't carry over: recipes Mealie wouldn't return, units that aren't in the unit table (kept in the ingredient's note), ingredient lines with no food (the whole line became a food), meal plan notes that aren't recipes (skipped), sides and desserts (planned as dinner), and one line for each kind of Mealie data that had a value but has no place in the app (such as images, ratings or nutrition). Fix what you care about by hand in the app, or in Mealie and run again.
+6. Delete the `kitchen-import` token in Mealie once switch-over is done, and finish with [step D](#d-put-everything-back-do-this-even-if-an-import-failed) if you aren't running the Grocy import now.
 
 ## Importing from Grocy (one time, card K5)
 
@@ -33,35 +130,30 @@ Run it against **Dev first**, read the report, then run it against Prod at switc
 
 Run it against **Dev first**, read the report, then run it against Prod at switch-over (card S3). Run it after the Mealie import so the foods your recipes use are matched rather than made twice.
 
-1. **Grocy API key.** Start Grocy (`.\legacy\mealie.cmd start`), open http://localhost:9283, click the user menu (top right) → **Manage API keys** → **Add**, and copy the key. Don't save it in a file in the repo.
-2. **Sign in to Azure** (no database password): `az login`, as in the Mealie steps above. The database must have the latest migrations (a deploy applies them) and your household must exist.
-3. **Set the environment** (PowerShell):
+1. **Get into the database**: steps 1–6 [above](#reaching-the-database-from-your-laptop-the-imports). If you have just run the Mealie import in this window, you are already in.
+2. **Grocy API key.** Start Grocy (`.\legacy\mealie.cmd start`), open http://localhost:9283, click the user menu (top right) → **Manage API keys** → **Add**, and copy the key. Don't save it in a file in the repo.
+3. **Set the environment** in the same laptop window:
 
    ```powershell
    $env:GROCY_URL = "http://localhost:9283"
-   $env:GROCY_API_KEY = "<the key from step 1>"
-   $env:SQL_SERVER = "<server>.database.windows.net"   # Dev's SQL server; Prod's at switch-over
-   $env:SQL_DATABASE = "<database name>"
+   $env:GROCY_API_KEY = "<the key from step 2>"
    ```
 
-   Only if the database has more than one household, also set `$env:KITCHEN_HOUSEHOLD_ID`.
-4. **Run it** from the repo root: `pnpm --filter @kitchen/db import:grocy`.
+4. **Run it** from the repo root:
+
+   ```powershell
+   pnpm --filter @kitchen/db import:grocy
+   ```
+
 5. **Read the report.** It lists how many products were new, updated or unchanged and how many foods were new or matched, then anything it couldn't carry over exactly: inactive products (skipped), units that aren't in the unit table (counted in "each"), products with no price, a price it couldn't use, and prices Grocy wouldn't return. Fix those by hand in the app, or in Grocy and run again.
-6. Clear the key afterwards: `Remove-Item Env:GROCY_API_KEY`, and delete it in Grocy once switch-over is done.
+6. Delete the key in Grocy once switch-over is done, and **finish with [step D](#d-put-everything-back-do-this-even-if-an-import-failed)**.
 
 ## Sample transactions in Dev (card $1)
 
 Until Plaid is connected (card $2), the money screens have nothing to show. `pnpm --filter @kitchen/db import:sample-money` loads five made-up transactions on two made-up accounts (`packages/db/test-fixtures/plaid-transactions.json`) into a database, through the same import Plaid will use. Running it again updates them rather than adding copies. It refuses a server or database whose name says Prod.
 
-1. **Sign in to Azure** (no database password): `az login`. The database needs the latest migrations (a deploy applies them) and your household (sign in to the app once).
-2. **Set the environment** (PowerShell):
-
-   ```powershell
-   $env:SQL_SERVER = "<server>.database.windows.net"   # Dev's SQL server
-   $env:SQL_DATABASE = "<database name>"
-   ```
-
-3. **Run it** from the repo root: `pnpm --filter @kitchen/db import:sample-money`, then open Money in the app: add a category and a rule, press "Run rules now", and split a transaction.
+1. **Get into Dev's database**: [the steps above](#reaching-the-database-from-your-laptop-the-imports) with `env=dev`, and finish with step D.
+2. **Run it** from the repo root: `pnpm --filter @kitchen/db import:sample-money`, then open Money in the app: add a category and a rule, press "Run rules now", and split a transaction.
 
 ---
 

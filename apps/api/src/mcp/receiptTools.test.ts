@@ -344,10 +344,10 @@ describe.skipIf(!testServer)("add_receipt", () => {
     it("refuses an unknown unit, saying which units there are, and saves nothing", async () => {
       const client = await signedIn();
 
-      const result = await call(client, "add_receipt", { ...receipt, items: [{ ...line, packageQuantity: 1, unit: "bunch" }] });
+      const result = await call(client, "add_receipt", { ...receipt, items: [{ ...line, packageQuantity: 1, unit: "can" }] });
 
       expect(result.isError).toBe(true);
-      expect(result.text).toMatch(/"bunch" isn't a known unit/);
+      expect(result.text).toMatch(/"can" isn't a known unit/);
       expect(result.text).toMatch(/\blb\b/);
       expect(await receipts()).toEqual([]);
     });

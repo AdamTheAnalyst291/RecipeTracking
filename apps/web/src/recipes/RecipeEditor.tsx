@@ -2,6 +2,11 @@ import { parseRecipeInput, type Recipe, type RecipeImportResponse, type RecipeIn
 import { useEffect, useState } from "react";
 import { RecipeApiError, type RecipeApi } from "./api.js";
 
+interface NoteDraft {
+  title: string;
+  text: string;
+}
+
 interface IngredientDraft {
   food: string;
   quantity: string;
@@ -12,20 +17,29 @@ interface IngredientDraft {
 /** The form's fields as typed: everything is text until it's saved. */
 interface Draft {
   name: string;
+  description: string;
   servings: string;
+  yieldText: string;
   totalMinutes: string;
+  fridgeDays: string;
+  freezerDays: string;
   sourceUrl: string;
   sourceCredit: string;
   tags: string;
   ingredients: IngredientDraft[];
   steps: string[];
+  notes: NoteDraft[];
 }
 
 function draftOf(recipe: RecipeInput | null): Draft {
   return {
     name: recipe?.name ?? "",
+    description: recipe?.description ?? "",
     servings: recipe?.servings?.toString() ?? "",
+    yieldText: recipe?.yieldText ?? "",
     totalMinutes: recipe?.totalMinutes?.toString() ?? "",
+    fridgeDays: recipe?.fridgeDays?.toString() ?? "",
+    freezerDays: recipe?.freezerDays?.toString() ?? "",
     sourceUrl: recipe?.sourceUrl ?? "",
     sourceCredit: recipe?.sourceCredit ?? "",
     tags: recipe?.tags.join(", ") ?? "",
@@ -36,18 +50,23 @@ function draftOf(recipe: RecipeInput | null): Draft {
       note: i.note ?? "",
     })),
     steps: recipe?.steps ?? [],
+    notes: (recipe?.notes ?? []).map((n) => ({ title: n.title ?? "", text: n.text })),
   };
 }
 
 const orNull = (text: string): string | null => (text.trim() === "" ? null : text);
 const numberOrNull = (text: string): number | null => (text.trim() === "" ? null : Number(text));
 
-/** The typed fields as the API's input. Blank ingredient and step rows are left out. */
+/** The typed fields as the API's input. Blank ingredient, step and note rows are left out. */
 function bodyOf(draft: Draft) {
   return {
     name: draft.name,
+    description: orNull(draft.description),
     servings: numberOrNull(draft.servings),
+    yieldText: orNull(draft.yieldText),
     totalMinutes: numberOrNull(draft.totalMinutes),
+    fridgeDays: numberOrNull(draft.fridgeDays),
+    freezerDays: numberOrNull(draft.freezerDays),
     sourceUrl: orNull(draft.sourceUrl),
     sourceCredit: orNull(draft.sourceCredit),
     tags: draft.tags.split(",").filter((t) => t.trim() !== ""),
@@ -55,6 +74,7 @@ function bodyOf(draft: Draft) {
       .filter((i) => [i.food, i.quantity, i.note].some((t) => t.trim() !== ""))
       .map((i) => ({ food: i.food, quantity: numberOrNull(i.quantity), unit: orNull(i.unit), note: orNull(i.note) })),
     steps: draft.steps.filter((s) => s.trim() !== ""),
+    notes: draft.notes.filter((n) => [n.title, n.text].some((t) => t.trim() !== "")).map((n) => ({ title: orNull(n.title), text: n.text })),
   };
 }
 
@@ -93,6 +113,9 @@ export function RecipeEditor({
   const setIngredient = (index: number, change: Partial<IngredientDraft>) =>
     set("ingredients", draft.ingredients.map((row, i) => (i === index ? { ...row, ...change } : row)));
 
+  const setNote = (index: number, change: Partial<NoteDraft>) =>
+    set("notes", draft.notes.map((row, i) => (i === index ? { ...row, ...change } : row)));
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     const parsed = parseRecipeInput(bodyOf(draft));
@@ -120,16 +143,35 @@ export function RecipeEditor({
         Name
         <input value={draft.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />
       </label>
+      <label>
+        Description
+        <textarea rows={3} value={draft.description} onChange={(e) => set("description", e.target.value)} maxLength={4000} />
+      </label>
       <div className="recipe-form-row">
         <label>
           Servings
           <input inputMode="numeric" value={draft.servings} onChange={(e) => set("servings", e.target.value)} />
         </label>
         <label>
+          Yield
+          <input value={draft.yieldText} onChange={(e) => set("yieldText", e.target.value)} maxLength={100} placeholder="2 cups" />
+        </label>
+        <label>
           Total time (minutes)
           <input inputMode="numeric" value={draft.totalMinutes} onChange={(e) => set("totalMinutes", e.target.value)} />
         </label>
       </div>
+      <div className="recipe-form-row">
+        <label>
+          Fridge days
+          <input inputMode="numeric" value={draft.fridgeDays} onChange={(e) => set("fridgeDays", e.target.value)} />
+        </label>
+        <label>
+          Freezer days
+          <input inputMode="numeric" value={draft.freezerDays} onChange={(e) => set("freezerDays", e.target.value)} />
+        </label>
+      </div>
+      <p className="recipe-meta">For storage days, 0 means not recommended; leave blank if you don't know.</p>
       <label>
         Source link
         <input type="url" inputMode="url" value={draft.sourceUrl} onChange={(e) => set("sourceUrl", e.target.value)} />
@@ -191,6 +233,28 @@ export function RecipeEditor({
         ))}
         <button type="button" onClick={() => set("steps", [...draft.steps, ""])}>
           Add step
+        </button>
+      </fieldset>
+
+      <fieldset>
+        <legend>Notes</legend>
+        {draft.notes.map((note, i) => (
+          <div className="recipe-note-edit" key={i}>
+            <input
+              aria-label={`Note title ${i + 1}`}
+              placeholder="Title, such as Make first"
+              value={note.title}
+              onChange={(e) => setNote(i, { title: e.target.value })}
+              maxLength={200}
+            />
+            <textarea aria-label={`Note text ${i + 1}`} rows={2} value={note.text} onChange={(e) => setNote(i, { text: e.target.value })} />
+            <button type="button" aria-label={`Remove note ${i + 1}`} onClick={() => set("notes", draft.notes.filter((_, n) => n !== i))}>
+              ✕
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => set("notes", [...draft.notes, { title: "", text: "" }])}>
+          Add note
         </button>
       </fieldset>
 

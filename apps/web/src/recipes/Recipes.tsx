@@ -1,4 +1,4 @@
-import type { CookedResponse, Recipe, RecipeImportResponse, RecipeIngredient, RecipeSummary } from "@kitchen/shared";
+import type { CookedResponse, Recipe, RecipeImportResponse, RecipeIngredient, RecipeNote, RecipeSummary } from "@kitchen/shared";
 import { useEffect, useState } from "react";
 import { RecipeApiError, type RecipeApi } from "./api.js";
 import { RecipeEditor } from "./RecipeEditor.js";
@@ -129,6 +129,28 @@ function RecipeList({
 const ingredientText = ({ food, quantity, unit, note }: RecipeIngredient) =>
   `${[quantity, unit, food].filter((part) => part !== null).join(" ")}${note ? `, ${note}` : ""}`;
 
+const daysText = (days: number) => (days === 0 ? "not recommended" : `${days} ${days === 1 ? "day" : "days"}`);
+
+/** How long it keeps; a place with no number is unknown and isn't mentioned. */
+const keepsText = ({ fridgeDays, freezerDays }: Recipe) =>
+  [fridgeDays !== null && `Fridge: ${daysText(fridgeDays)}`, freezerDays !== null && `Freezer: ${daysText(freezerDays)}`].filter(Boolean).join(" · ");
+
+/** A note to act on before starting, so it is shown above the ingredients. */
+const isMakeFirst = (note: RecipeNote) => note.title?.toLowerCase() === "make first";
+
+function Notes({ notes }: { notes: RecipeNote[] }) {
+  return (
+    <>
+      {notes.map((note, n) => (
+        <section key={n} className="recipe-note">
+          <h3>{note.title ?? "Note"}</h3>
+          <p className="recipe-text">{note.text}</p>
+        </section>
+      ))}
+    </>
+  );
+}
+
 function RecipeDetail({
   api,
   id,
@@ -201,10 +223,16 @@ function RecipeDetail({
         <>
           <h2>{recipe.name}</h2>
           <p className="recipe-meta">
-            {[recipe.totalMinutes !== null && `${recipe.totalMinutes} min`, recipe.servings !== null && `${recipe.servings} servings`]
+            {[
+              recipe.totalMinutes !== null && `${recipe.totalMinutes} min`,
+              recipe.servings !== null && `${recipe.servings} servings`,
+              recipe.yieldText !== null && `Makes ${recipe.yieldText}`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {keepsText(recipe) && <p className="recipe-meta">{keepsText(recipe)}</p>}
+          {recipe.description && <p className="recipe-text">{recipe.description}</p>}
           {recipe.tags.length > 0 && <p className="recipe-tags">{recipe.tags.join(", ")}</p>}
           {recipe.sourceUrl ? (
             <p>
@@ -216,6 +244,7 @@ function RecipeDetail({
           ) : (
             recipe.sourceCredit && <p>From {recipe.sourceCredit}</p>
           )}
+          <Notes notes={recipe.notes.filter(isMakeFirst)} />
           <h3>Ingredients</h3>
           <ul aria-label="Ingredients">
             {recipe.ingredients.map((i, n) => (
@@ -228,6 +257,7 @@ function RecipeDetail({
               <li key={n}>{s}</li>
             ))}
           </ol>
+          <Notes notes={recipe.notes.filter((note) => !isMakeFirst(note))} />
           <div className="recipe-cook">
             <label>
               Servings made{" "}

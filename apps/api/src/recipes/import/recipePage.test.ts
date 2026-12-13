@@ -23,8 +23,12 @@ describe("reading a recipe from a page", () => {
       newFoods: ["diced tomatoes", "Salt"],
       recipe: {
         name: "Weeknight Lentil Stew",
+        description: null,
         servings: 6,
+        yieldText: null,
         totalMinutes: 75,
+        fridgeDays: null,
+        freezerDays: null,
         sourceUrl: url,
         sourceCredit: "Made-up Cook",
         tags: ["Dinner", "Homestyle", "stew", "lentils"],
@@ -35,6 +39,7 @@ describe("reading a recipe from a page", () => {
           { food: "Salt", quantity: null, unit: null, note: "to taste" },
         ],
         steps: ["Rinse the lentils.", "Simmer everything for an hour & season."],
+        notes: [],
       },
     });
   });

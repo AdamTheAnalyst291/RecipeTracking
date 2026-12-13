@@ -141,6 +141,18 @@ INSERT cooked_event (household_id, recipe_id, recipe_name, servings_made, cooked
   (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 4, '2026-11-18T18:00:00'),
   (@home, '00000000-0000-0000-0000-0000000000d3', N'Lime rice pudding', 2, '2026-11-21T18:00:00');
 
+-- A clove (card K10) is its own kind of unit, so a price per each must not cost it.
+DECLARE @clove UNIQUEIDENTIFIER = (SELECT id FROM unit WHERE abbreviation = 'clove');
+INSERT recipe (id, household_id, name, servings) VALUES
+  ('00000000-0000-0000-0000-0000000000d8', @home, N'A clove, where the price is per piece', 1);
+INSERT recipe_ingredient (recipe_id, household_id, position, food_id, quantity, unit_id) VALUES
+  ('00000000-0000-0000-0000-0000000000d8', @home, 1, '00000000-0000-0000-0000-0000000000f6', 1, @clove);
+
+UPDATE recipe SET description = N'A made-up pudding.', yield_text = N'4 cups', fridge_days = 3, freezer_days = 0
+WHERE id = '00000000-0000-0000-0000-0000000000d3';
+INSERT recipe_note (recipe_id, position, title, body) VALUES
+  ('00000000-0000-0000-0000-0000000000d3', 1, N'Make first', N'Cook the rice.');
+
 -- Unaccounted pantry use (card W2a). During 11-25 eggs went from 10 to 6, flour was restocked,
 -- and pad kra pao was cooked for 1.2 of its 2 servings.
 INSERT pantry_snapshot (product_id, snapshot_date, stock_quantity, unit_id, package_quantity, price_cents, price_date) VALUES

@@ -1,5 +1,5 @@
 import type { Recipe, RecipeInput, RecipeSummary, Unit } from "@kitchen/shared";
-import { resolveHousehold } from "@kitchen/db";
+import { matchUnit, resolveHousehold } from "@kitchen/db";
 import mssql from "mssql";
 import type { SignedInUser } from "../auth.js";
 
@@ -39,7 +39,7 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
         .input("id", GUID, id)
         .query(text);
     const recipe = await q(
-      `SELECT id, name, servings, total_minutes, source_url, source_credit
+      `SELECT id, name, description, servings, yield_text, total_minutes, fridge_days, freezer_days, source_url, source_credit
        FROM recipe WHERE id = @id AND household_id = @h`,
     );
     const row = recipe.recordset[0];
@@ -54,11 +54,16 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
        WHERE i.recipe_id = @id ORDER BY i.position`,
     );
     const steps = await q("SELECT instruction FROM recipe_step WHERE recipe_id = @id ORDER BY position");
+    const notes = await q("SELECT title, body FROM recipe_note WHERE recipe_id = @id ORDER BY position");
     return {
       id: String(row.id).toLowerCase(),
       name: row.name,
+      description: row.description,
       servings: row.servings,
+      yieldText: row.yield_text,
       totalMinutes: row.total_minutes,
+      fridgeDays: row.fridge_days,
+      freezerDays: row.freezer_days,
       sourceUrl: row.source_url,
       sourceCredit: row.source_credit,
       tags: tags.recordset.map((t) => t.tag),
@@ -69,10 +74,11 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
         note: i.note,
       })),
       steps: steps.recordset.map((s) => s.instruction),
+      notes: notes.recordset.map((n) => ({ title: n.title, text: n.body })),
     };
   }
 
-  /** Writes a recipe's tags, ingredients and steps. Throws RecipeInputError for an unknown unit. */
+  /** Writes a recipe's tags, ingredients, steps and notes. Throws RecipeInputError for an unknown unit. */
   async function writeParts(tx: mssql.Transaction, household: string, id: string, input: RecipeInput): Promise<void> {
     const req = () => new mssql.Request(tx).input("h", GUID, household).input("id", GUID, id);
 
@@ -90,7 +96,7 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
     for (const [i, ingredient] of input.ingredients.entries()) {
       let unitId: string | null = null;
       if (ingredient.unit !== null) {
-        unitId = unitIds.get(ingredient.unit.toLowerCase()) ?? null;
+        unitId = matchUnit(unitIds, ingredient.unit) ?? null;
         if (unitId === null) throw new RecipeInputError(`Ingredient ${i + 1}'s unit "${ingredient.unit}" isn't a known unit.`);
       }
       const existing = await req().input("name", mssql.NVarChar(200), ingredient.food).query(
@@ -131,6 +137,14 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
         .input("text", mssql.NVarChar(4000), instruction)
         .query("INSERT recipe_step (recipe_id, position, instruction) VALUES (@id, @pos, @text)");
     }
+
+    for (const [i, note] of input.notes.entries()) {
+      await req()
+        .input("pos", mssql.Int, i + 1)
+        .input("title", mssql.NVarChar(200), note.title)
+        .input("body", mssql.NVarChar(4000), note.text)
+        .query("INSERT recipe_note (recipe_id, position, title, body) VALUES (@id, @pos, @title, @body)");
+    }
   }
 
   async function inTransaction<T>(work: (tx: mssql.Transaction) => Promise<T>): Promise<T> {
@@ -149,7 +163,11 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
   const fields = (request: mssql.Request, input: RecipeInput) =>
     request
       .input("name", mssql.NVarChar(200), input.name)
+      .input("description", mssql.NVarChar(4000), input.description)
       .input("servings", mssql.Int, input.servings)
+      .input("yield", mssql.NVarChar(100), input.yieldText)
+      .input("fridge", mssql.Int, input.fridgeDays)
+      .input("freezer", mssql.Int, input.freezerDays)
       .input("minutes", mssql.Int, input.totalMinutes)
       .input("url", mssql.NVarChar(2000), input.sourceUrl)
       .input("credit", mssql.NVarChar(200), input.sourceCredit);
@@ -184,9 +202,9 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
       const household = await householdId(user);
       return inTransaction(async (tx) => {
         const created = await fields(new mssql.Request(tx).input("h", GUID, household), input).query(
-          `INSERT recipe (household_id, name, servings, total_minutes, source_url, source_credit)
+          `INSERT recipe (household_id, name, description, servings, yield_text, total_minutes, fridge_days, freezer_days, source_url, source_credit)
            OUTPUT inserted.id
-           VALUES (@h, @name, @servings, @minutes, @url, @credit)`,
+           VALUES (@h, @name, @description, @servings, @yield, @minutes, @fridge, @freezer, @url, @credit)`,
         );
         const id = String(created.recordset[0].id).toLowerCase();
         await writeParts(tx, household, id, input);
@@ -201,12 +219,13 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
       return inTransaction(async (tx) => {
         const updated = await fields(new mssql.Request(tx).input("h", GUID, household).input("id", GUID, id), input).query(
           `UPDATE recipe
-           SET name = @name, servings = @servings, total_minutes = @minutes, source_url = @url,
+           SET name = @name, description = @description, servings = @servings, yield_text = @yield,
+               total_minutes = @minutes, fridge_days = @fridge, freezer_days = @freezer, source_url = @url,
                source_credit = @credit, updated_at = SYSUTCDATETIME()
            WHERE id = @id AND household_id = @h`,
         );
         if (updated.rowsAffected[0] === 0) return null;
-        for (const table of ["recipe_tag", "recipe_ingredient", "recipe_step"]) {
+        for (const table of ["recipe_tag", "recipe_ingredient", "recipe_step", "recipe_note"]) {
           await new mssql.Request(tx).input("id", GUID, id).query(`DELETE ${table} WHERE recipe_id = @id`);
         }
         await writeParts(tx, household, id, input);
@@ -230,7 +249,10 @@ export function createSqlRecipeStore(pool: mssql.ConnectionPool): RecipeStore {
     },
 
     async units() {
-      const rows = await pool.request().query("SELECT name, abbreviation FROM unit ORDER BY kind, name");
+      // Weights, then volumes, then everything counted.
+      const rows = await pool.request().query(
+        "SELECT name, abbreviation FROM unit ORDER BY CASE kind WHEN 'mass' THEN 1 WHEN 'volume' THEN 2 ELSE 3 END, name",
+      );
       return rows.recordset.map((u) => ({ name: u.name, abbreviation: u.abbreviation }));
     },
   };

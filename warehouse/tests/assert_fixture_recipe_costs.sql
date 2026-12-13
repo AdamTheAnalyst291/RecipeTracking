@@ -14,7 +14,8 @@
 --    Both used a typical conversion, so it is estimated. Oldest price: flour, 11-15.
 -- d6 Rice with no servings: 100 g = 35 in total, but nothing to divide it by.
 -- No cost at all: d1 Pad kra pao (egg unpriced; its basil has no amount), d2 Creme brulee
---    (egg), d5 Saffron rice (saffron), d7 One whole milk (a count of milk).
+--    (egg), d5 Saffron rice (saffron), d7 One whole milk (a count of milk), d8 a clove of lime
+--    (lime has only a price per piece).
 with expected as (
     select
         cast(recipe_id as uniqueidentifier) as recipe_id,
@@ -37,7 +38,8 @@ with expected as (
         ('00000000-0000-0000-0000-0000000000d4', 'estimated', 79.3522, 39.6761, 0.79, 0.40, '2026-11-15', '2026-11-20', 0, 0, 2, null, 0),
         ('00000000-0000-0000-0000-0000000000d5', 'missing', null, null, null, null, null, null, 1, 0, 0, N'Saffron', 0),
         ('00000000-0000-0000-0000-0000000000d6', 'missing', 35.0000, null, 0.35, null, '2026-11-22', '2026-11-22', 0, 0, 0, null, 0),
-        ('00000000-0000-0000-0000-0000000000d7', 'missing', null, null, null, null, null, null, 1, 0, 0, N'Milk', 0)
+        ('00000000-0000-0000-0000-0000000000d7', 'missing', null, null, null, null, null, null, 1, 0, 0, N'Milk', 0),
+        ('00000000-0000-0000-0000-0000000000d8', 'missing', null, null, null, null, null, null, 1, 0, 0, N'Lime', 0)
     ) as v (
         recipe_id, cost_status, total_cost_cents, cost_per_serving_cents, total_cost, cost_per_serving,
         price_date, newest_price_date, unpriced_ingredient_count, unmeasured_ingredient_count,

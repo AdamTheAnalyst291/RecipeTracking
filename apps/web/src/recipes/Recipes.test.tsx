@@ -73,6 +73,27 @@ describe("viewing a recipe", () => {
     expect(screen.getByRole("link", { name: /Made-up Cookbook/ })).toHaveProperty("href", "https://example.com/lentil-soup");
   });
 
+  it("shows the description, how long it keeps, and what to make first above the ingredients", async () => {
+    const { user } = open();
+
+    await user.click(await screen.findByRole("button", { name: "Lentil soup" }));
+
+    expect(await screen.findByText("A made-up soup.")).toBeTruthy();
+    expect(screen.getByText("Fridge: 4 days · Freezer: not recommended")).toBeTruthy();
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Make first", "Ingredients", "Steps", "Variant"]);
+    expect(screen.getByText("The made-up stock.")).toBeTruthy();
+  });
+
+  it("shows a yield that isn't servings, and says nothing about keeping when it isn't known", async () => {
+    const { user } = open();
+
+    await user.click(await screen.findByRole("button", { name: "Flatbread" }));
+
+    expect(await screen.findByText("20 min · Makes 8 flatbreads")).toBeTruthy();
+    expect(screen.queryByText(/Fridge|Freezer/)).toBeNull();
+  });
+
   it("goes back to the list", async () => {
     const { user } = open();
     await user.click(await screen.findByRole("button", { name: "Flatbread" }));
@@ -80,6 +101,34 @@ describe("viewing a recipe", () => {
     await user.click(await screen.findByRole("button", { name: "Back to recipes" }));
 
     expect(await screen.findByRole("list", { name: "Recipes" })).toBeTruthy();
+  });
+});
+
+describe("editing recipe details", () => {
+  it("saves the description, yield, storage days and notes, keeping 0 apart from unknown", async () => {
+    const { api, user } = open(inMemoryRecipeApi([flatbread]));
+    await user.click(await screen.findByRole("button", { name: "Flatbread" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Fridge days")).toHaveProperty("value", "");
+
+    await user.type(screen.getByLabelText("Description"), "Made-up bread.");
+    await user.clear(screen.getByLabelText("Yield"));
+    await user.type(screen.getByLabelText("Yield"), "6 flatbreads");
+    await user.type(screen.getByLabelText("Freezer days"), "0");
+    await user.click(screen.getByRole("button", { name: "Add note" }));
+    await user.type(screen.getByLabelText("Note title 1"), "Make first");
+    await user.type(screen.getByLabelText("Note text 1"), "The dough.");
+    await user.click(screen.getByRole("button", { name: "Add note" }));
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+
+    expect(await screen.findByText("Freezer: not recommended")).toBeTruthy();
+    expect(api.recipes.get(flatbread.id)).toMatchObject({
+      description: "Made-up bread.",
+      yieldText: "6 flatbreads",
+      fridgeDays: null,
+      freezerDays: 0,
+      notes: [{ title: "Make first", text: "The dough." }],
+    });
   });
 });
 
@@ -108,6 +157,11 @@ describe("adding a recipe", () => {
       {
         id: expect.any(String),
         name: "Garlic noodles",
+        description: null,
+        yieldText: null,
+        fridgeDays: null,
+        freezerDays: null,
+        notes: [],
         servings: 2,
         totalMinutes: 15,
         sourceUrl: "https://example.com/noodles",
@@ -282,6 +336,11 @@ describe("importing a recipe from a website", () => {
       tags: ["stew"],
       ingredients: [{ food: "Red lentils", quantity: 1.5, unit: "cup", note: "rinsed" }],
       steps: ["Simmer."],
+      description: null,
+      yieldText: null,
+      fridgeDays: null,
+      freezerDays: null,
+      notes: [],
     },
     newFoods: ["Red lentils"],
   };

@@ -193,8 +193,13 @@ export function readRecipePage(html: string, pageUrl: string, known: Known): Rea
     newFoods: [...newFoods.values()],
     recipe: {
       name: cut(plain(recipe.name), RECIPE_LIMITS.name),
+      // A page's description is mostly marketing, and it says nothing sure about yield or keeping.
+      description: null,
       servings: servingsOf(recipe.recipeYield ?? recipe.yield),
+      yieldText: null,
       totalMinutes,
+      fridgeDays: null,
+      freezerDays: null,
       sourceUrl: pageUrl.length <= RECIPE_LIMITS.url ? pageUrl : null,
       sourceCredit: creditOf(recipe, nodes, pageUrl),
       tags: tagsOf(recipe),
@@ -202,6 +207,7 @@ export function readRecipePage(html: string, pageUrl: string, known: Known): Rea
       steps: stepsOf(recipe.recipeInstructions)
         .map((step) => cut(step, RECIPE_LIMITS.step))
         .slice(0, RECIPE_LIMITS.lines),
+      notes: [],
     },
   };
 }
