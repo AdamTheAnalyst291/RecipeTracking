@@ -20,10 +20,16 @@ const flour: Product = {
   priceDate: null,
 };
 
+const options = {
+  foods: [{ id: flour.foodId, name: "Flour" }],
+  units: [{ id: flour.unitId, name: "gram", abbreviation: "g" }],
+};
+
 function fakePantry(overrides: Partial<Record<keyof Pantry, unknown>> = {}) {
   const pantry = {
     addProduct: vi.fn(async () => flour),
     listProducts: vi.fn(async () => [flour]),
+    formOptions: vi.fn(async () => options),
     adjustStock: vi.fn(async () => ({ ...flour, stockQuantity: 450 })),
     setStaple: vi.fn(async () => ({ ...flour, staple: false })),
     setPrice: vi.fn(async () => ({ ...flour, priceCents: 249 })),
@@ -60,7 +66,39 @@ describe("GET /api/pantry/products", () => {
   });
 });
 
+describe("GET /api/pantry/options", () => {
+  it("lists what the add form chooses from, for the signed-in user's household", async () => {
+    const { pantry, handlers } = fakePantry();
+
+    const response = await handlers.options(req("GET"), ctx(), user);
+
+    expect(response.status).toBe(200);
+    expect(response.jsonBody).toEqual(options);
+    expect(pantry.formOptions).toHaveBeenCalledWith(HOUSEHOLD);
+  });
+});
+
 describe("POST /api/pantry/products", () => {
+  it("adds a product for a new food, with its price", async () => {
+    const { pantry, handlers } = fakePantry();
+    const body = { foodName: "Rice", unitId: flour.unitId, price: { priceCents: 349, packageQuantity: 2000, date: "2026-11-20" } };
+
+    const response = await handlers.add(req("POST", body), ctx(), user);
+
+    expect(response.status).toBe(201);
+    expect(pantry.addProduct).toHaveBeenCalledWith(HOUSEHOLD, body);
+  });
+
+  it("answers 400 with the reason when the store refuses the price", async () => {
+    const { handlers } = fakePantry({ addProduct: vi.fn(async () => { throw new PantryError("invalid", "The package size must be a number above 0."); }) });
+    const body = { foodName: "Rice", unitId: flour.unitId, price: { priceCents: 1, packageQuantity: 0, date: "2026-11-20" } };
+
+    const response = await handlers.add(req("POST", body), ctx(), user);
+
+    expect(response.status).toBe(400);
+    expect(response.jsonBody).toEqual({ error: "The package size must be a number above 0." });
+  });
+
   it("adds a product to the household and answers 201", async () => {
     const { pantry, handlers } = fakePantry();
 
@@ -78,6 +116,11 @@ describe("POST /api/pantry/products", () => {
     ["missing the unit", { foodId: flour.foodId }],
     ["a stock that is not a number", { foodId: flour.foodId, unitId: flour.unitId, stockQuantity: "lots" }],
     ["a staple flag that is not a boolean", { foodId: flour.foodId, unitId: flour.unitId, staple: "yes" }],
+    ["both a food id and a food name", { foodId: flour.foodId, foodName: "Flour", unitId: flour.unitId }],
+    ["a food id that is not an ID", { foodId: "flour", unitId: flour.unitId }],
+    ["a food name that is not a string", { foodName: 5, unitId: flour.unitId }],
+    ["a price that is not an object", { foodName: "Rice", unitId: flour.unitId, price: 249 }],
+    ["a price missing its package size", { foodName: "Rice", unitId: flour.unitId, price: { priceCents: 249, date: "2026-11-20" } }],
   ])("answers 400 to %s", async (_name, body) => {
     const { pantry, handlers } = fakePantry();
 

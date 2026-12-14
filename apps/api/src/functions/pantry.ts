@@ -1,6 +1,6 @@
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { PantryError, validatePrice, validateStockChange, type Pantry } from "@kitchen/db";
-import type { ApiError, NewPantryProduct, PantryProductChange, PantryResponse } from "@kitchen/shared";
+import type { ApiError, NewPantryProduct, PantryOptionsResponse, PantryProductChange, PantryResponse } from "@kitchen/shared";
 import type { AuthenticatedHandler, SignedInUser } from "../auth.js";
 
 /** The pantry of the signed-in user's household, and that household's id. */
@@ -46,8 +46,23 @@ function required(body: Record<string, unknown>, key: string): string {
   return value;
 }
 
+function parsePrice(price: unknown): NonNullable<NewPantryProduct["price"]> {
+  if (!isObject(price)) throw new BadRequest("price must be { priceCents, packageQuantity, date }.");
+  return {
+    priceCents: requiredOf<number>(price, "priceCents", "number"),
+    packageQuantity: requiredOf<number>(price, "packageQuantity", "number"),
+    date: requiredOf<string>(price, "date", "string"),
+  };
+}
+
 function parseNewProduct(body: Record<string, unknown>): NewPantryProduct {
-  const product: NewPantryProduct = { foodId: required(body, "foodId"), unitId: required(body, "unitId") };
+  const product: NewPantryProduct = { unitId: required(body, "unitId") };
+  const foodId = optional<string>(body, "foodId", "string");
+  const foodName = optional<string>(body, "foodName", "string");
+  if ((foodId === undefined) === (foodName === undefined)) throw new BadRequest("Send exactly one of foodId or foodName.");
+  if (foodId !== undefined) product.foodId = foodId;
+  if (foodName !== undefined) product.foodName = foodName;
+  if (body.price !== undefined) product.price = parsePrice(body.price);
   const name = optional<string>(body, "name", "string");
   const staple = optional<boolean>(body, "staple", "boolean");
   const stockQuantity = optional<number>(body, "stockQuantity", "number");
@@ -55,7 +70,7 @@ function parseNewProduct(body: Record<string, unknown>): NewPantryProduct {
   if (staple !== undefined) product.staple = staple;
   if (stockQuantity !== undefined) product.stockQuantity = stockQuantity;
   for (const id of [product.foodId, product.unitId]) {
-    if (!GUID.test(id)) throw new BadRequest("foodId and unitId must be IDs.");
+    if (id !== undefined && !GUID.test(id)) throw new BadRequest("foodId and unitId must be IDs.");
   }
   return product;
 }
@@ -72,15 +87,7 @@ function parseChange(body: Record<string, unknown>): PantryProductChange {
   }
   const staple = optional<boolean>(body, "staple", "boolean");
   if (staple !== undefined) change.staple = staple;
-  if (body.price !== undefined) {
-    const price = body.price;
-    if (!isObject(price)) throw new BadRequest("price must be { priceCents, packageQuantity, date }.");
-    change.price = {
-      priceCents: requiredOf<number>(price, "priceCents", "number"),
-      packageQuantity: requiredOf<number>(price, "packageQuantity", "number"),
-      date: requiredOf<string>(price, "date", "string"),
-    };
-  }
+  if (body.price !== undefined) change.price = parsePrice(body.price);
   if (Object.keys(change).length === 0) throw new BadRequest("Send at least one of stock, staple or price.");
   return change;
 }
@@ -102,12 +109,19 @@ async function respond(context: InvocationContext, run: () => Promise<HttpRespon
 }
 
 /** The pantry routes. They take the database through `access`, so tests can swap it. */
-export function createPantryHandlers(access: PantryAccess): Record<"list" | "add" | "update", AuthenticatedHandler> {
+export function createPantryHandlers(access: PantryAccess): Record<"list" | "options" | "add" | "update", AuthenticatedHandler> {
   return {
     list: (_request, context, user) =>
       respond(context, async () => {
         const { pantry, householdId } = await access(user);
         const body: PantryResponse = { products: await pantry.listProducts(householdId) };
+        return { status: 200, jsonBody: body };
+      }),
+
+    options: (_request, context, user) =>
+      respond(context, async () => {
+        const { pantry, householdId } = await access(user);
+        const body: PantryOptionsResponse = await pantry.formOptions(householdId);
         return { status: 200, jsonBody: body };
       }),
 

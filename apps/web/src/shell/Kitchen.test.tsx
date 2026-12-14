@@ -26,7 +26,10 @@ beforeEach(() => {
   // A common phone width.
   window.innerWidth = 375;
   // The pantry screen calls the API itself.
-  vi.stubGlobal("fetch", vi.fn(async () => new Response('{"products":[]}', { status: 200 })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => new Response(url.endsWith("/options") ? '{"foods":[],"units":[]}' : '{"products":[]}', { status: 200 })),
+  );
 });
 afterEach(() => {
   cleanup();

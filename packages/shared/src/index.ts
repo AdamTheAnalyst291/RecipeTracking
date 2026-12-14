@@ -34,13 +34,25 @@ export interface PantryResponse {
   products: PantryProduct[];
 }
 
-/** Body of `POST /api/pantry/products`. `name` defaults to the food's name. */
+/** Response body of `GET /api/pantry/options`: what the add-product form chooses from. */
+export interface PantryOptionsResponse {
+  foods: { id: string; name: string }[];
+  units: { id: string; name: string; abbreviation: string }[];
+}
+
+/**
+ * Body of `POST /api/pantry/products`. The food is named by exactly one of `foodId` or
+ * `foodName`; a `foodName` the household already has, in any letter case, is that food, and
+ * any other becomes a new one. `name` defaults to the food's name.
+ */
 export interface NewPantryProduct {
-  foodId: string;
+  foodId?: string;
+  foodName?: string;
   unitId: string;
   name?: string;
   staple?: boolean;
   stockQuantity?: number;
+  price?: { priceCents: number; packageQuantity: number; date: string };
 }
 
 /** Body of `PATCH /api/pantry/products/{id}`: any of these, at least one. `set` makes stock exact; `delta` adds or takes away. */

@@ -70,6 +70,7 @@ const specs: RouteSpec[] = [
   { name: "units", route: "units", methods: ["GET"], access: "household", handler: recipes.units },
   { name: "pantryList", route: "pantry/products", methods: ["GET"], access: "household", handler: pantry.list },
   { name: "pantryAdd", route: "pantry/products", methods: ["POST"], access: "household", handler: pantry.add },
+  { name: "pantryOptions", route: "pantry/options", methods: ["GET"], access: "household", handler: pantry.options },
   { name: "pantryUpdate", route: "pantry/products/{id}", methods: ["PATCH"], access: "household", handler: pantry.update },
   { name: "mealPlan", route: "meal-plan", methods: ["GET", "POST"], access: "household", handler: mealPlan.collection },
   { name: "mealPlanItem", route: "meal-plan/{id}", methods: ["PATCH", "DELETE"], access: "household", handler: mealPlan.item },
