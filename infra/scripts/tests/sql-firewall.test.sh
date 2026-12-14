@@ -269,6 +269,50 @@ for bad in 0 x; do
   check "retry refuses FIREWALL_RETRY_ATTEMPTS=$bad" $?
 done
 
+# --- wake ---------------------------------------------------------------------
+
+# As the ODBC driver and dbt print it (Warehouse nightly, 2026-12-13), with a made-up server.
+waking="('HY000', '[HY000] [Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Database 'sqldb-kitchen-app' on server 'sql-kitchen-test-abc123.database.windows.net' is not currently available.  Please retry the connection later. (40613) (SQLDriverConnect)')"
+
+setup
+fake_sql 2 "$waking"
+run_script wake -- fake-sql debug --connection
+code=$?
+[ "$code" -eq 0 ] && [ "$(grep -c '^fake-sql debug --connection$' "$work/calls")" -eq 3 ] && grep -q connected "$work/output"
+check "wake runs the command again while the paused database wakes up" $?
+
+setup
+fake_sql 2
+run_script wake -- fake-sql
+[ $? -eq 0 ] && [ "$(grep -c '^fake-sql' "$work/calls")" -eq 3 ]
+check "wake also waits for the new firewall rule" $?
+
+setup
+fake_sql 5 "$waking"
+run_script wake -- fake-sql
+code=$?
+[ "$code" -ne 0 ] && [ "$(grep -c '^fake-sql' "$work/calls")" -eq 3 ] && grep -q "::error::.*40613" "$work/output"
+check "wake gives up after FIREWALL_RETRY_ATTEMPTS, and says the database never woke" $?
+
+setup
+fake_sql 1 "Login failed for user '<token-identified principal>'."
+run_script wake -- fake-sql
+code=$?
+[ "$code" -ne 0 ] && [ "$(grep -c '^fake-sql' "$work/calls")" -eq 1 ]
+check "wake doesn't repeat a command that failed for any other reason" $?
+
+setup
+fake_sql 1 "$waking"
+run_script retry -- fake-sql
+code=$?
+[ "$code" -ne 0 ] && [ "$(grep -c '^fake-sql' "$work/calls")" -eq 1 ]
+check "retry still doesn't repeat for a waking database: the migrator waits for that itself" $?
+
+setup
+run_script wake
+[ $? -ne 0 ]
+check "wake needs a command" $?
+
 setup
 extra_env=("SQL_FIREWALL_RULE=gh-46555794507-2-$now" "SQL_RESOURCE_GROUP=")
 run_script close
