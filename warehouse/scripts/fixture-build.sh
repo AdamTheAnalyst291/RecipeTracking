@@ -66,6 +66,10 @@ run_dbt() {
   (cd "$warehouse" && "${dbt[@]}" --no-use-colors "$@" --profiles-dir . --target fixture --no-version-check)
 }
 
+# The nightly build runs this first, to wake the database (warehouse-nightly.yml).
+run_dbt debug --connection > /dev/null || fail "dbt debug --connection failed as $builder"
+ok "dbt debug --connection passes"
+
 echo "dbt build as $builder"
 run_dbt build || fail "dbt build failed against the fixtures"
 ok "dbt build passes against the fixtures"

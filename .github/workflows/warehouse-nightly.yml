@@ -123,6 +123,14 @@ jobs:
       - name: Let this runner through the SQL firewall
         run: bash infra/scripts/sql-firewall.sh open
 
+      # The free-tier database is paused by the time this runs, and refuses sign-ins (error
+      # 40613) for about a minute while it wakes. dbt doesn't retry that, whatever `retries`
+      # says (warehouse/profiles.yml). This only signs in and runs a trivial query, so it is
+      # safe to repeat: every 30 seconds, at most 10 times. Any other error fails at once.
+      - name: Wake the database
+        working-directory: warehouse
+        run: bash ../infra/scripts/sql-firewall.sh wake -- dbt debug --connection --profiles-dir . --target azure --no-version-check
+
       # Tried again while the new firewall rule isn't in force yet, for up to 5 minutes. That
       # refusal comes at sign-in, before dbt has built anything.
       - name: dbt build

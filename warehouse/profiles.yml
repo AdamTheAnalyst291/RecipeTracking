@@ -21,8 +21,10 @@ kitchen:
       threads: 4
 
     # The app's database in Azure SQL, as the warehouse identity (kitchen-github-<env>-warehouse).
-    # The free-tier database pauses itself and takes about a minute to wake, so the first
-    # sign-in gets a long timeout and a few retries.
+    # The free-tier database pauses itself and takes about a minute to wake, so sign-ins get a
+    # long timeout. `retries` doesn't cover the waking database's refusal (error 40613): the
+    # ODBC driver reports it as HY000, a plain pyodbc.Error, which dbt-sqlserver doesn't
+    # retry. The nightly build waits for it first (infra/scripts/sql-firewall.sh wake).
     azure:
       type: sqlserver
       driver: "{{ env_var('SQL_ODBC_DRIVER', 'ODBC Driver 18 for SQL Server') }}"

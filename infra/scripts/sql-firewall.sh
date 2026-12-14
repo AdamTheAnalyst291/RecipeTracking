@@ -6,6 +6,7 @@
 # at 3.41.210.73 and was refused.
 #
 #   sql-firewall.sh open               before the job connects
+#   sql-firewall.sh wake -- <command>    optional: waits for a paused database first
 #   sql-firewall.sh retry -- <command>   runs the command that connects
 #   sql-firewall.sh close              in an `if: always()` step at the end
 #
@@ -21,6 +22,13 @@
 # FIREWALL_RETRY_DELAY seconds, default 30, at most FIREWALL_RETRY_ATTEMPTS times, default
 # 10, so 5 minutes in all) while it fails with the firewall's own refusal, and not for anything else.
 # That refusal happens at sign-in, before the command has changed anything.
+#
+# wake does the same, and also runs the command again while the database is "not currently
+# available" (error 40613): the free-tier database pauses when idle, and the sign-in that
+# wakes it is refused for about a minute. An open connection can get that error too, so give
+# wake a command that only connects, never one that writes. Only Warehouse nightly needs it
+# (card W1): the migrator (packages/db/src/connect.ts) and export-database.sh each wait for
+# the database themselves.
 #
 # Calls ARM through `az rest`, signed in as the job's own identity: the deploy
 # identities are Contributor on their resource group; the backup and warehouse
@@ -134,36 +142,46 @@ close_rule() {
   fail "Could not remove the firewall rule $name. The next run's open step deletes it once it is $stale_hours hours old."
 }
 
-# Runs the command again only while the server refuses this runner's address: the
-# message is SQL error 40615's, whichever driver prints it.
+# retry_while_refused <retry|wake> <command...>: runs the command again only while the
+# server refuses this runner's address (SQL error 40615's message, whichever driver prints
+# it) or, for wake, while the database isn't available yet (error 40613's).
 retry_while_refused() {
-  [ $# -gt 0 ] || fail "Usage: sql-firewall.sh retry -- <command> [args...]"
+  local mode="$1"
+  shift
+  [ $# -gt 0 ] || fail "Usage: sql-firewall.sh $mode -- <command> [args...]"
   [[ "$retry_attempts" =~ ^[0-9]+$ ]] && [ "$retry_attempts" -ge 1 ] || fail "FIREWALL_RETRY_ATTEMPTS must be a whole number of at least 1, not '$retry_attempts'"
   [[ "$retry_delay" =~ ^[0-9]+$ ]] || fail "FIREWALL_RETRY_DELAY must be a whole number of seconds, not '$retry_delay'"
-  local log attempt status=1 refused
+  local log attempt status=1 waiting gave_up
   log=$(mktemp)
   for attempt in $(seq 1 "$retry_attempts"); do
     status=0
     "$@" 2>&1 | tee "$log" || status=${PIPESTATUS[0]}
-    refused=""
-    grep -qE "is not allowed to access the server|40615" "$log" && refused=yes
-    if [ "$status" -eq 0 ] || [ -z "$refused" ]; then rm -f "$log"; return "$status"; fi
+    waiting=""
+    if grep -qE "is not allowed to access the server|40615" "$log"; then
+      waiting="The firewall rule isn't in force yet"
+      gave_up="The SQL firewall still refused this runner"
+    elif [ "$mode" = wake ] && grep -qE "is not currently available|\(40613\)" "$log"; then
+      waiting="The database is waking up"
+      gave_up="The database was still not available (error 40613)"
+    fi
+    if [ "$status" -eq 0 ] || [ -z "$waiting" ]; then rm -f "$log"; return "$status"; fi
     if [ "$attempt" -lt "$retry_attempts" ]; then
-      echo "The firewall rule isn't in force yet (attempt $attempt of $retry_attempts); trying again in ${retry_delay}s"
+      echo "$waiting (attempt $attempt of $retry_attempts); trying again in ${retry_delay}s"
       sleep "$retry_delay"
     fi
   done
   rm -f "$log"
-  echo "::error::The SQL firewall still refused this runner after $retry_attempts attempts"
+  echo "::error::$gave_up after $retry_attempts attempts"
   return "$status"
 }
 
 case "${1:-}" in
   open) open_rule ;;
   close) close_rule ;;
-  retry)
+  retry | wake)
+    mode="$1"
     shift
     [ "${1:-}" = "--" ] && shift
-    retry_while_refused "$@" ;;
-  *) fail "Usage: sql-firewall.sh open | close | retry -- <command>" ;;
+    retry_while_refused "$mode" "$@" ;;
+  *) fail "Usage: sql-firewall.sh open | close | retry -- <command> | wake -- <command>" ;;
 esac
