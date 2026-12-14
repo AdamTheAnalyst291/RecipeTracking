@@ -103,6 +103,10 @@ describe("formatting", () => {
     [" 3 ", 300],
     ["0.1", 10],
     ["1,234.50", 123450],
+    ["12,345,678", 1234567800],
+    // A comma used as a decimal point must not turn $2.49 into $249.
+    ["2,49", undefined],
+    ["1,23.00", undefined],
     ["19.999", undefined],
     ["-1", undefined],
     ["abc", undefined],

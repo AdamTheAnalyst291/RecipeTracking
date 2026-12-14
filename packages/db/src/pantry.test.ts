@@ -358,6 +358,7 @@ describe.skipIf(!testServer)("pantry", () => {
       ["a negative price", { priceCents: -1, packageQuantity: 1500, date: "2026-11-20" }],
       ["a fractional number of cents", { priceCents: 2.5, packageQuantity: 1500, date: "2026-11-20" }],
       ["a package of nothing", { priceCents: 249, packageQuantity: 0, date: "2026-11-20" }],
+      ["a package too small to store", { priceCents: 249, packageQuantity: 0.00001, date: "2026-11-20" }],
       ["a date that is not a date", { priceCents: 249, packageQuantity: 1500, date: "yesterday" }],
       ["a date that does not exist", { priceCents: 249, packageQuantity: 1500, date: "2026-02-31" }],
     ])("rejects %s", async (_name, price) => {

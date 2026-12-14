@@ -120,58 +120,61 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
 
   return (
     <form aria-label="Add product" className="add-product" noValidate onSubmit={(event) => void save(event)}>
-      <label>
-        Food
-        <input list={foodListId} value={foodText} autoComplete="off" onChange={(e) => setFoodText(e.target.value)} />
-      </label>
-      <datalist id={foodListId}>
-        {foods.map((f) => (
-          <option key={f.id} value={f.name} />
-        ))}
-      </datalist>
-      {foodText.trim() && !food && <p className="new-food">New food: “{foodText.trim()}” will be added.</p>}
-
-      <label>
-        Product name (optional)
-        <input value={name} maxLength={200} placeholder="Same as the food" onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label>
-        Unit
-        <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-          <option value="">Pick a unit</option>
-          {units.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name} ({u.abbreviation})
-            </option>
+      {/* Locked while saving, or what is typed for the next product would be cleared with this one. */}
+      <fieldset className="fields" disabled={busy}>
+        <label>
+          Food
+          <input list={foodListId} value={foodText} autoComplete="off" onChange={(e) => setFoodText(e.target.value)} />
+        </label>
+        <datalist id={foodListId}>
+          {foods.map((f) => (
+            <option key={f.id} value={f.name} />
           ))}
-        </select>
-      </label>
-      <label>
-        In stock now{inUnit}
-        <input inputMode="decimal" value={stockText} placeholder="0" onChange={(e) => setStockText(e.target.value)} />
-      </label>
-      <label className="staple">
-        <input type="checkbox" checked={staple} onChange={(e) => setStaple(e.target.checked)} /> Staple (tracked; anything else is assumed
-        needed)
-      </label>
+        </datalist>
+        {foodText.trim() && !food && <p className="new-food">New food: “{foodText.trim()}” will be added.</p>}
 
-      <fieldset>
-        <legend>Price (optional)</legend>
         <label>
-          Price ($)
-          <input inputMode="decimal" value={priceText} onChange={(e) => setPriceText(e.target.value)} />
+          Product name (optional)
+          <input value={name} maxLength={200} placeholder="Same as the food" onChange={(e) => setName(e.target.value)} />
         </label>
         <label>
-          For package of{inUnit}
-          <input inputMode="decimal" value={sizeText} onChange={(e) => setSizeText(e.target.value)} />
+          Unit
+          <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+            <option value="">Pick a unit</option>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.abbreviation})
+              </option>
+            ))}
+          </select>
         </label>
         <label>
-          Seen on
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          In stock now{inUnit}
+          <input inputMode="decimal" value={stockText} placeholder="0" onChange={(e) => setStockText(e.target.value)} />
         </label>
+        <label className="staple">
+          <input type="checkbox" checked={staple} onChange={(e) => setStaple(e.target.checked)} /> Staple (tracked; anything else is assumed
+          needed)
+        </label>
+
+        <fieldset>
+          <legend>Price (optional)</legend>
+          <label>
+            Price ($)
+            <input inputMode="decimal" value={priceText} onChange={(e) => setPriceText(e.target.value)} />
+          </label>
+          <label>
+            For package of{inUnit}
+            <input inputMode="decimal" value={sizeText} onChange={(e) => setSizeText(e.target.value)} />
+          </label>
+          <label>
+            Seen on
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        </fieldset>
+
+        <button type="submit">Add to pantry</button>
       </fieldset>
-
-      <button type="submit" disabled={busy}>Add to pantry</button>
       {problem && <p role="alert">{problem}</p>}
       {added && <p role="status">Added {added}.</p>}
     </form>

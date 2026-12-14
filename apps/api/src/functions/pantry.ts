@@ -1,6 +1,6 @@
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { PantryError, validatePrice, validateStockChange, type Pantry } from "@kitchen/db";
-import type { ApiError, NewPantryProduct, PantryOptionsResponse, PantryProductChange, PantryResponse } from "@kitchen/shared";
+import type { ApiError, NewPantryProduct, PantryOptionsResponse, PantryPrice, PantryProductChange, PantryResponse } from "@kitchen/shared";
 import type { AuthenticatedHandler, SignedInUser } from "../auth.js";
 
 /** The pantry of the signed-in user's household, and that household's id. */
@@ -46,7 +46,7 @@ function required(body: Record<string, unknown>, key: string): string {
   return value;
 }
 
-function parsePrice(price: unknown): NonNullable<NewPantryProduct["price"]> {
+function parsePrice(price: unknown): PantryPrice {
   if (!isObject(price)) throw new BadRequest("price must be { priceCents, packageQuantity, date }.");
   return {
     priceCents: requiredOf<number>(price, "priceCents", "number"),

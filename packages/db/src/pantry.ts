@@ -106,6 +106,8 @@ export function validatePrice(price: Price): void {
     throw new PantryError("invalid", "The price must be a whole number of cents, 0 or more.");
   }
   checkQuantity(price.packageQuantity, "The package size", { allowZero: false });
+  // DECIMAL(18, 4) would store anything smaller as 0, which the table refuses.
+  if (price.packageQuantity < 0.0001) throw new PantryError("invalid", "The package size must be at least 0.0001.");
   checkDate(price.date, "The price date");
 }
 

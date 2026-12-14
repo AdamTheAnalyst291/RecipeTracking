@@ -93,7 +93,8 @@ export const formatQuantity = (quantity: number, unit: string): string => `${qua
 
 /** Reads what someone typed as a price, like "2.49" or "$1,234.50"; undefined if it isn't a price in whole cents. */
 export function dollarsToCents(text: string): number | undefined {
-  const cleaned = text.replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return undefined;
-  return Math.round(Number(cleaned) * 100);
+  const cleaned = text.replace(/[$\s]/g, "");
+  // Commas only between groups of three: "2,49" is refused, not read as 249 dollars.
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(cleaned)) return undefined;
+  return Math.round(Number(cleaned.replaceAll(",", "")) * 100);
 }
