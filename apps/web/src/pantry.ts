@@ -1,4 +1,4 @@
-import type { ApiError, PantryProduct, PantryProductChange, PantryResponse } from "@kitchen/shared";
+import type { ApiError, NewPantryProduct, PantryOptionsResponse, PantryProduct, PantryProductChange, PantryResponse } from "@kitchen/shared";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -29,6 +29,37 @@ export function fetchPantry(
   );
 }
 
+/** The foods and units the add-product form chooses from. */
+export function fetchPantryOptions(
+  apiUrl: string,
+  getToken: () => Promise<string>,
+  fetchFn: Fetch = fetch,
+): Promise<PantryResult<PantryOptionsResponse>> {
+  return getToken().then((token) =>
+    send(fetchFn, `${apiUrl}/api/pantry/options`, { headers: { Authorization: `Bearer ${token}` } }, (body) => body as PantryOptionsResponse),
+  );
+}
+
+export function addProduct(
+  apiUrl: string,
+  getToken: () => Promise<string>,
+  product: NewPantryProduct,
+  fetchFn: Fetch = fetch,
+): Promise<PantryResult<PantryProduct>> {
+  return getToken().then((token) =>
+    send(
+      fetchFn,
+      `${apiUrl}/api/pantry/products`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(product),
+      },
+      (body) => body as PantryProduct,
+    ),
+  );
+}
+
 /** Changes stock, the staple flag and/or the price of one product; resolves to the product as it now stands. */
 export function updateProduct(
   apiUrl: string,
@@ -51,6 +82,9 @@ export function updateProduct(
   );
 }
 
+/** The local date as `YYYY-MM-DD`. */
+export const today = (): string => new Date().toLocaleDateString("en-CA");
+
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export const formatPrice = (cents: number): string => dollars.format(cents / 100);
@@ -59,7 +93,8 @@ export const formatQuantity = (quantity: number, unit: string): string => `${qua
 
 /** Reads what someone typed as a price, like "2.49" or "$1,234.50"; undefined if it isn't a price in whole cents. */
 export function dollarsToCents(text: string): number | undefined {
-  const cleaned = text.replace(/[$,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return undefined;
-  return Math.round(Number(cleaned) * 100);
+  const cleaned = text.replace(/[$\s]/g, "");
+  // Commas only between groups of three: "2,49" is refused, not read as 249 dollars.
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(cleaned)) return undefined;
+  return Math.round(Number(cleaned.replaceAll(",", "")) * 100);
 }

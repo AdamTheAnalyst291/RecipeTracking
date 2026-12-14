@@ -18,6 +18,7 @@ export {
   createPantry,
   validatePrice,
   validateStockChange,
+  type FormOptions,
   type NewProduct,
   type Pantry,
   type Price,

@@ -1,6 +1,7 @@
 import type { PantryProduct, PantryProductChange } from "@kitchen/shared";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { dollarsToCents, fetchPantry, formatPrice, formatQuantity, updateProduct } from "./pantry.js";
+import { AddProductForm } from "./AddProductForm.js";
+import { dollarsToCents, fetchPantry, formatPrice, formatQuantity, today, updateProduct } from "./pantry.js";
 
 interface Props {
   apiUrl: string;
@@ -10,8 +11,6 @@ interface Props {
 }
 
 type Loaded = { state: "loading" } | { state: "error"; reason: string } | { state: "ready"; products: PantryProduct[] };
-
-const today = (): string => new Date().toLocaleDateString("en-CA"); // local date as YYYY-MM-DD
 
 export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
@@ -35,6 +34,13 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
         : current,
     );
 
+  const insert = (product: PantryProduct) =>
+    setLoaded((current) =>
+      current.state === "ready"
+        ? { state: "ready", products: [...current.products, product].sort((a, b) => a.name.localeCompare(b.name)) }
+        : current,
+    );
+
   return (
     <section aria-labelledby="pantry-heading" className="pantry">
       <h2 id="pantry-heading">Pantry</h2>
@@ -45,7 +51,13 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
         </p>
       )}
       {loaded.state === "ready" && loaded.products.length === 0 && (
-        <p>No products yet. Add some through the API; screens for adding come with the shopping list.</p>
+        <p>No products yet. Use “Add product” to add the first one.</p>
+      )}
+      {loaded.state === "ready" && (
+        <details>
+          <summary>Add product</summary>
+          <AddProductForm apiUrl={apiUrl} getToken={getToken} onAdded={insert} onSignedOut={onSignedOut} />
+        </details>
       )}
       {loaded.state === "ready" && (
         <ul className="products">

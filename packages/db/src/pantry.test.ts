@@ -103,6 +103,103 @@ describe.skipIf(!testServer)("pantry", () => {
     });
   });
 
+  describe("adding with a new food name", () => {
+    async function foodNames(household: string): Promise<string[]> {
+      const r = await pool.request().input("h", household).query("SELECT name FROM food WHERE household_id = @h ORDER BY name");
+      return r.recordset.map((row) => row.name);
+    }
+
+    it("creates the food and names the product after it", async () => {
+      const household = await newHousehold();
+
+      const product = await pantry.addProduct(household, { foodName: "  Rolled oats ", unitId: gram });
+
+      expect(product.name).toBe("Rolled oats");
+      expect(await foodNames(household)).toEqual(["Rolled oats"]);
+    });
+
+    it.each(["flour", " FLOUR ", "Flour"])("reuses the existing Flour for %j", async (typed) => {
+      const { household, food } = await withFlour();
+
+      const product = await pantry.addProduct(household, { foodName: typed, unitId: gram });
+
+      expect(product.foodId).toBe(food);
+      expect(await foodNames(household)).toEqual(["Flour"]);
+    });
+
+    it("makes one food when the same new name arrives twice at once in different letter case", async () => {
+      const household = await newHousehold();
+
+      const added = await Promise.all(
+        ["Semolina", "semolina", "SEMOLINA", "Semolina", "sEmolina"].map((foodName) => pantry.addProduct(household, { foodName, unitId: gram })),
+      );
+
+      expect(new Set(added.map((p) => p.foodId)).size).toBe(1);
+      expect(await foodNames(household)).toHaveLength(1);
+    });
+
+    it("does not reuse another household's food of that name", async () => {
+      const theirs = await withFlour();
+      const mine = await newHousehold();
+
+      const product = await pantry.addProduct(mine, { foodName: "Flour", unitId: gram });
+
+      expect(product.foodId).not.toBe(theirs.food);
+      expect(await foodNames(mine)).toEqual(["Flour"]);
+    });
+
+    it("saves the price along with the product", async () => {
+      const household = await newHousehold();
+
+      const product = await pantry.addProduct(household, {
+        foodName: "Rice",
+        unitId: gram,
+        price: { priceCents: 349, packageQuantity: 2000, date: "2026-11-20" },
+      });
+
+      expect(product).toMatchObject({ priceCents: 349, packageQuantity: 2000, priceDate: "2026-11-20" });
+    });
+
+    it.each([
+      ["a bad price", { price: { priceCents: -1, packageQuantity: 2000, date: "2026-11-20" } }],
+      ["a bad stock", { stockQuantity: -1 }],
+      ["an unknown unit", { unitId: "00000000-0000-4000-8000-000000000000" }],
+      ["a food name that is only spaces", { foodName: "   " }],
+      ["a food name that is too long", { foodName: "x".repeat(201) }],
+    ])("saves nothing, not even the food, for %s", async (_name, wrong) => {
+      const household = await newHousehold();
+
+      expect(await rejection(pantry.addProduct(household, { foodName: "Barley", unitId: gram, ...wrong }))).toBeInstanceOf(PantryError);
+
+      expect(await foodNames(household)).toEqual([]);
+      expect(await pantry.listProducts(household)).toEqual([]);
+    });
+
+    it("refuses both a food id and a food name, and neither", async () => {
+      const { household, food } = await withFlour();
+
+      expect(await rejection(pantry.addProduct(household, { foodId: food, foodName: "Flour", unitId: gram }))).toMatchObject({ code: "invalid" });
+      expect(await rejection(pantry.addProduct(household, { unitId: gram }))).toMatchObject({ code: "invalid" });
+    });
+  });
+
+  describe("what the add form offers", () => {
+    it("lists the household's own foods by name and every unit with its id", async () => {
+      const household = await newHousehold();
+      const rice = await newFood(household, "Rice");
+      const apples = await newFood(household, "Apples");
+      await newFood(await newHousehold(), "Theirs");
+
+      const options = await pantry.formOptions(household);
+
+      expect(options.foods.map((f) => [f.id, f.name])).toEqual([
+        [apples, "Apples"],
+        [rice, "Rice"],
+      ]);
+      expect(options.units).toContainEqual({ id: gram, name: "gram", abbreviation: "g" });
+    });
+  });
+
   describe("stock", () => {
     it("starts from the quantity given when the product is added", async () => {
       const { product } = await withFlour({ stockQuantity: 750 });
@@ -261,6 +358,7 @@ describe.skipIf(!testServer)("pantry", () => {
       ["a negative price", { priceCents: -1, packageQuantity: 1500, date: "2026-11-20" }],
       ["a fractional number of cents", { priceCents: 2.5, packageQuantity: 1500, date: "2026-11-20" }],
       ["a package of nothing", { priceCents: 249, packageQuantity: 0, date: "2026-11-20" }],
+      ["a package too small to store", { priceCents: 249, packageQuantity: 0.00001, date: "2026-11-20" }],
       ["a date that is not a date", { priceCents: 249, packageQuantity: 1500, date: "yesterday" }],
       ["a date that does not exist", { priceCents: 249, packageQuantity: 1500, date: "2026-02-31" }],
     ])("rejects %s", async (_name, price) => {

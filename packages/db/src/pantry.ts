@@ -16,13 +16,23 @@ export interface Product {
   priceDate: string | null;
 }
 
+/** Names its food by exactly one of `foodId` (one the household has) or `foodName`. */
 export interface NewProduct {
-  foodId: string;
+  foodId?: string;
+  /** Reuses the household's food of this name, whatever its letter case, and otherwise makes it. */
+  foodName?: string;
   unitId: string;
   /** Defaults to the food's name. */
   name?: string;
   staple?: boolean;
   stockQuantity?: number;
+  price?: Price;
+}
+
+/** What the add-product form chooses from. */
+export interface FormOptions {
+  foods: { id: string; name: string }[];
+  units: { id: string; name: string; abbreviation: string }[];
 }
 
 export type StockChange = { set: number } | { delta: number };
@@ -47,6 +57,7 @@ export class PantryError extends Error {
 export interface Pantry {
   addProduct(householdId: string, product: NewProduct): Promise<Product>;
   listProducts(householdId: string): Promise<Product[]>;
+  formOptions(householdId: string): Promise<FormOptions>;
   adjustStock(householdId: string, productId: string, change: StockChange): Promise<Product>;
   setStaple(householdId: string, productId: string, staple: boolean): Promise<Product>;
   setPrice(householdId: string, productId: string, price: Price): Promise<Product>;
@@ -95,6 +106,8 @@ export function validatePrice(price: Price): void {
     throw new PantryError("invalid", "The price must be a whole number of cents, 0 or more.");
   }
   checkQuantity(price.packageQuantity, "The package size", { allowZero: false });
+  // DECIMAL(18, 4) would store anything smaller as 0, which the table refuses.
+  if (price.packageQuantity < 0.0001) throw new PantryError("invalid", "The package size must be at least 0.0001.");
   checkDate(price.date, "The price date");
 }
 
@@ -127,26 +140,77 @@ export function createPantry(pool: mssql.ConnectionPool): Pantry {
       const name = product.name?.trim();
       if (product.name !== undefined && !name) throw new PantryError("invalid", "A product needs a name.");
       if ((name?.length ?? 0) > 200) throw new PantryError("invalid", "A product name can be at most 200 characters.");
+      if ((product.foodId === undefined) === (product.foodName === undefined)) {
+        throw new PantryError("invalid", "Name the food by its id or its name, not both.");
+      }
+      const foodName = product.foodName?.trim();
+      if (foodName !== undefined && !foodName) throw new PantryError("invalid", "A food needs a name.");
+      if ((foodName?.length ?? 0) > 200) throw new PantryError("invalid", "A food name can be at most 200 characters.");
+      const { price } = product;
+      if (price) validatePrice(price);
 
-      const unit = await pool.request().input("u", mssql.UniqueIdentifier, product.unitId).query("SELECT 1 AS ok FROM unit WHERE id = @u");
-      if (unit.recordset.length === 0) throw new PantryError("not-found", "No such unit.");
+      // One transaction, so a refusal or a failure can't leave a new food behind without its product.
+      const tx = new mssql.Transaction(pool);
+      await tx.begin();
+      let id: string;
+      try {
+        const request = () => new mssql.Request(tx).input("h", mssql.UniqueIdentifier, householdId);
 
-      const inserted = await pool
+        const unit = await request().input("u", mssql.UniqueIdentifier, product.unitId).query("SELECT 1 AS ok FROM unit WHERE id = @u");
+        if (unit.recordset.length === 0) throw new PantryError("not-found", "No such unit.");
+
+        let foodId = product.foodId;
+        if (foodName !== undefined) {
+          // The column's collation ignores letter case. The locks hold the name until commit, so
+          // the same new food added twice at once is still made once.
+          const found = await request()
+            .input("food", mssql.NVarChar(200), foodName)
+            .query(`
+              DECLARE @id UNIQUEIDENTIFIER = (SELECT id FROM food WITH (UPDLOCK, HOLDLOCK) WHERE household_id = @h AND name = @food);
+              IF @id IS NULL
+              BEGIN
+                DECLARE @made TABLE (id UNIQUEIDENTIFIER);
+                INSERT food (household_id, name) OUTPUT inserted.id INTO @made VALUES (@h, @food);
+                SELECT @id = id FROM @made;
+              END
+              SELECT @id AS id;`);
+          foodId = found.recordset[0].id as string;
+        }
+
+        const inserted = await request()
+          .input("f", mssql.UniqueIdentifier, foodId)
+          .input("u", mssql.UniqueIdentifier, product.unitId)
+          .input("name", mssql.NVarChar(200), name ?? null)
+          .input("staple", mssql.Bit, product.staple ?? false)
+          .input("stock", mssql.Decimal(18, 4), stock)
+          .input("cents", mssql.Int, price?.priceCents ?? null)
+          .input("size", mssql.Decimal(18, 4), price?.packageQuantity ?? null)
+          .input("date", mssql.VarChar(10), price?.date ?? null)
+          .query(`
+            INSERT product (household_id, food_id, name, unit_id, is_staple, stock_quantity, price_cents, package_quantity, price_date)
+            OUTPUT inserted.id
+            SELECT f.household_id, f.id, COALESCE(@name, f.name), @u, @staple, @stock, @cents, @size, CONVERT(DATE, @date)
+            FROM food f WHERE f.id = @f AND f.household_id = @h`);
+        if (!inserted.recordset[0]) throw new PantryError("not-found", "No such food.");
+        id = inserted.recordset[0].id as string;
+        await tx.commit();
+      } catch (error) {
+        await tx.rollback().catch(() => undefined);
+        throw error;
+      }
+      return getProduct(householdId, id);
+    },
+
+    async formOptions(householdId) {
+      const foods = await pool
         .request()
         .input("h", mssql.UniqueIdentifier, householdId)
-        .input("f", mssql.UniqueIdentifier, product.foodId)
-        .input("u", mssql.UniqueIdentifier, product.unitId)
-        .input("name", mssql.NVarChar(200), name ?? null)
-        .input("staple", mssql.Bit, product.staple ?? false)
-        .input("stock", mssql.Decimal(18, 4), stock)
-        .query(`
-          INSERT product (household_id, food_id, name, unit_id, is_staple, stock_quantity)
-          OUTPUT inserted.id
-          SELECT f.household_id, f.id, COALESCE(@name, f.name), @u, @staple, @stock
-          FROM food f WHERE f.id = @f AND f.household_id = @h`);
-      const id = inserted.recordset[0]?.id as string | undefined;
-      if (!id) throw new PantryError("not-found", "No such food.");
-      return getProduct(householdId, id);
+        .query("SELECT id, name FROM food WHERE household_id = @h ORDER BY name");
+      // Weights, then volumes, then everything counted, as the recipe editor lists them.
+      const units = await pool
+        .request()
+        .query("SELECT id, name, abbreviation FROM unit ORDER BY CASE kind WHEN 'mass' THEN 1 WHEN 'volume' THEN 2 ELSE 3 END, name");
+      return { foods: foods.recordset as FormOptions["foods"], units: units.recordset as FormOptions["units"] };
     },
 
     async listProducts(householdId) {
