@@ -142,10 +142,10 @@ close_rule() {
   fail "Could not remove the firewall rule $name. The next run's open step deletes it once it is $stale_hours hours old."
 }
 
-# retry_while_refused <retry|wake> <command...>: runs the command again only while the
+# run_with_retries <retry|wake> <command...>: runs the command again only while the
 # server refuses this runner's address (SQL error 40615's message, whichever driver prints
 # it) or, for wake, while the database isn't available yet (error 40613's).
-retry_while_refused() {
+run_with_retries() {
   local mode="$1"
   shift
   [ $# -gt 0 ] || fail "Usage: sql-firewall.sh $mode -- <command> [args...]"
@@ -182,6 +182,6 @@ case "${1:-}" in
     mode="$1"
     shift
     [ "${1:-}" = "--" ] && shift
-    retry_while_refused "$mode" "$@" ;;
-  *) fail "Usage: sql-firewall.sh open | close | retry -- <command> | wake -- <command>" ;;
+    run_with_retries "$mode" "$@" ;;
+  *) fail "Usage: sql-firewall.sh open | close | wake -- <command> | retry -- <command>" ;;
 esac

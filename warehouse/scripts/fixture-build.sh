@@ -67,7 +67,7 @@ run_dbt() {
 }
 
 # The nightly build runs this first, to wake the database (warehouse-nightly.yml).
-run_dbt debug --connection > /dev/null || fail "dbt debug --connection failed as $builder"
+run_dbt debug --connection || fail "dbt debug --connection failed as $builder"
 ok "dbt debug --connection passes"
 
 echo "dbt build as $builder"
