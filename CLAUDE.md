@@ -29,13 +29,14 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 
 - **Parent session (quarterback).** Runs the board, proposes or starts child sessions, answers the children's questions or passes them to Adam, reviews each pull request, and keeps the Trello cards and the Notion Home Server page up to date. It never writes ticket code. The only files it changes itself are agent and planning docs such as this one.
 - **Child session.** Builds exactly one card, on one branch, ending in one pull request.
+- **Walkthrough session.** Takes Adam through one card's `[Adam]` steps (see "Walkthroughs").
 - **Subagents.** Short helper jobs inside a turn only: checking a fact on a web page, searching the code, an independent review. Never a card.
 
 ### Running the board
 
 - When Adam says **"run the board"**, the parent starts a child for each startable `Claude can do` card, oldest milestone first, and starts the next one after each merge. It closes cards out first (see "Closing out cards"). It stops when nothing is startable, everything left needs Adam, or the limit below is reached, and reports what's waiting on him. Nothing runs on a schedule.
 - **Limit (ADR-36):** while more than 5 cards wait on Adam, no new card starts. A card waits on Adam when its PR is merged and its next unchecked step is an `[Adam]` step he can do now. A card that unblocks a waiting check or fixes something broken may still start, and Adam can override the limit for any card.
-- At most two children run at once, each on its own files.
+- At most two children run at once, each on its own files. Walkthrough sessions don't count.
 - Each child runs locally in its own git worktree, branched from the latest `main`, with a fresh context. The brief gives the card URL and lists the steps below.
 - Models (ADR-29, refined by ADR-35). Every session has Claude Opus 5.5 as its advisor, from `advisorModel` in the committed `.claude/settings.json`. The parent picks each child's main model with `start_session`'s `model` and says which tier it chose in the brief:
   - **Simple** cards (docs, config or copy only; nothing touching auth, money, infra, migrations or code-owned files other than docs): Claude Haiku 5.5. If the child hits the same blocker twice, or review finds problems in its PR, the parent restarts the card on Sonnet in a new session.
@@ -89,8 +90,24 @@ The parent does this at "run the board", before starting any child, and again af
 1. On each card in Doing, tick the steps that a merged PR or a deploy run proves. Where a step mixes a proven action with an unproven one, split it and tick the proven part.
 2. Set `Needs Adam` or `Claude can do` from the next unchecked step, and remove the other.
 3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`) and, until S3, the result of the laptop's "Mealie" scheduled tasks (read only). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
-4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat). He never has to open Trello.
+4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat), with a link to each open walkthrough. He never has to open Trello.
 5. When he says what passed, tick those steps and add a dated comment with what he saw. Never tick a step before it could have happened.
+
+### Walkthroughs (ADR-37)
+
+Adam's own steps get sessions too, so they move alongside the building.
+
+- After a close-out, the parent starts (not just proposes) a walkthrough for each card whose next unchecked step is an `[Adam]` step he can do now, oldest milestone first, until 3 are open. It checks the linked sessions first: one per card. ADR-36's limit doesn't hold walkthroughs back.
+- Each runs on Claude Sonnet 5.5 in the main checkout (`use_worktree: false`) and only reads: no edits to the repo, Trello or Notion, and no commands that start or stop apps. While one is open, the parent does its own branches in a separate worktree.
+- The brief has it:
+  - read the card, and check screen names against `apps/web/src`
+  - give one step at a time, say what Adam should see, and wait for his answer
+  - keep real data out of Dev, and have him type passwords, tokens and the ntfy topic only into the app itself
+  - give him Azure commands to run himself
+  - ask for the exact error when a step fails
+  - end each turn saying what passed, failed or isn't done yet
+- The parent records what passed, as in "Closing out cards" step 5, then archives the session and starts the next.
+- A step that has to wait (tomorrow's sync, a day after sign-in) gets its session at the first close-out after it can be done.
 
 ### Accounts (ADR-33)
 
