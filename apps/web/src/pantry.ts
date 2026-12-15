@@ -29,6 +29,12 @@ export function fetchPantry(
   );
 }
 
+/** A token that can't be got is an error to show, like a request that fails; without this the form would wait for ever. */
+const tokenFailed = (error: unknown): { state: "error"; reason: string } => ({
+  state: "error",
+  reason: error instanceof Error ? error.message : "Request failed",
+});
+
 /** The foods and units the add-product form chooses from. */
 export function fetchPantryOptions(
   apiUrl: string,
@@ -37,6 +43,7 @@ export function fetchPantryOptions(
 ): Promise<PantryResult<PantryOptionsResponse>> {
   return getToken().then((token) =>
     send(fetchFn, `${apiUrl}/api/pantry/options`, { headers: { Authorization: `Bearer ${token}` } }, (body) => body as PantryOptionsResponse),
+    tokenFailed,
   );
 }
 
@@ -57,6 +64,7 @@ export function addProduct(
       },
       (body) => body as PantryProduct,
     ),
+    tokenFailed,
   );
 }
 
@@ -93,7 +101,8 @@ export const formatQuantity = (quantity: number, unit: string): string => `${qua
 
 /** Reads what someone typed as a price, like "2.49" or "$1,234.50"; undefined if it isn't a price in whole cents. */
 export function dollarsToCents(text: string): number | undefined {
-  const cleaned = text.replace(/[$\s]/g, "");
+  // A space inside the number is refused too, for the same reason as a stray comma.
+  const cleaned = text.trim().replace(/^\$\s*/, "");
   // Commas only between groups of three: "2,49" is refused, not read as 249 dollars.
   if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(cleaned)) return undefined;
   return Math.round(Number(cleaned.replaceAll(",", "")) * 100);
