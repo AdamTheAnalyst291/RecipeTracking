@@ -16,15 +16,15 @@
     "@azure/keyvault-secrets": "4.12.0",
     "@kitchen/db": "workspace:*",
     "@kitchen/shared": "workspace:*",
-    "@modelcontextprotocol/server": "2.4.0",
-    "jose": "6.2.18",
-    "mssql": "12.8.1",
+    "@modelcontextprotocol/server": "2.5.0",
+    "jose": "6.3.1",
+    "mssql": "12.8.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
-    "@types/mssql": "12.3.1",
-    "@types/node": "26.6.11"
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/mssql": "12.3.2",
+    "@types/node": "26.6.12"
   },
   "files": [
     "dist",
