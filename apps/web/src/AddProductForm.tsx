@@ -83,6 +83,8 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
       const packageQuantity = amountOf(sizeText);
       if (!packageQuantity) return "Type the package size.";
       if (!date) return "Pick the date you saw the price.";
+      // A later date would stay "the latest price", and real updates would be ignored until then.
+      if (date > today()) return "The price date can't be in the future.";
       product.price = { priceCents, packageQuantity, date };
     }
     return product;
@@ -169,7 +171,7 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
           </label>
           <label>
             Seen on
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
         </fieldset>
 

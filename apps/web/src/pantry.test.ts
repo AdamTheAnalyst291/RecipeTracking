@@ -107,6 +107,11 @@ describe("formatting", () => {
     // A comma used as a decimal point must not turn $2.49 into $249.
     ["2,49", undefined],
     ["1,23.00", undefined],
+    // Nor may a space, which would do the same.
+    ["2 49", undefined],
+    ["$2 .49", undefined],
+    ["2.49 $", undefined],
+    [" $ 2.49 ", 249],
     ["19.999", undefined],
     ["-1", undefined],
     ["abc", undefined],

@@ -78,10 +78,10 @@ function fakeApi(initial: PantryProduct[] = [lentils]) {
   return api;
 }
 
-async function open(api = fakeApi()) {
+async function open(api = fakeApi(), getToken = () => Promise.resolve("t")) {
   const user = userEvent.setup();
   const onSignedOut = vi.fn();
-  render(<PantryScreen apiUrl="https://api.example.net" getToken={() => Promise.resolve("t")} onSignedOut={onSignedOut} />);
+  render(<PantryScreen apiUrl="https://api.example.net" getToken={getToken} onSignedOut={onSignedOut} />);
   await user.click(await screen.findByText("Add product", { selector: "summary" }));
   const form = within(screen.getByRole("form", { name: "Add product" }));
   await form.findByRole("option", { name: /gram/ });
@@ -182,6 +182,62 @@ describe("adding a product on the Pantry screen", () => {
 
     expect(form.getByRole("alert").textContent).toBe(message);
     expect(api.sent).toEqual([]);
+  });
+
+  it("refuses a price seen in the future, which would block later price updates", async () => {
+    const { api, user, form, food, submit } = await open();
+    const seenOn = form.getByLabelText("Seen on") as HTMLInputElement;
+    const today = new Date().toLocaleDateString("en-CA");
+    expect(seenOn.max).toBe(today);
+
+    await user.type(food(), "Flour");
+    await user.selectOptions(form.getByLabelText("Unit"), "u-g");
+    await user.type(form.getByLabelText("Price ($)"), "2.49");
+    await user.type(form.getByLabelText(/For package of/), "500");
+    await user.clear(seenOn);
+    await user.type(seenOn, "2999-01-01");
+    await submit();
+
+    expect(form.getByRole("alert").textContent).toBe("The price date can't be in the future.");
+    expect(api.sent).toEqual([]);
+
+    await user.clear(seenOn);
+    await user.type(seenOn, today);
+    await submit();
+
+    await form.findByRole("status");
+    expect(api.sent[0]?.price?.date).toBe(today);
+  });
+
+  it("shows an error when signing the save fails, and keeps what was typed", async () => {
+    const api = fakeApi();
+    let failing = false;
+    const getToken = () => (failing ? Promise.reject(new Error("No token right now")) : Promise.resolve("t"));
+    const { user, form, food, submit } = await open(api, getToken);
+    await user.type(food(), "Flour");
+    await user.selectOptions(form.getByLabelText("Unit"), "u-g");
+
+    failing = true;
+    await submit();
+
+    expect((await form.findByRole("alert")).textContent).toBe("No token right now");
+    expect((food() as HTMLInputElement).value).toBe("Flour");
+    expect(food().closest("fieldset")?.disabled).toBe(false);
+    expect(api.sent).toEqual([]);
+  });
+
+  it("shows an error when signing the foods and units request fails", async () => {
+    fakeApi();
+    let calls = 0;
+    // The first token is for the product list, the second for the foods and units.
+    const getToken = () => (++calls === 2 ? Promise.reject(new Error("No token right now")) : Promise.resolve("t"));
+    const user = userEvent.setup();
+    render(<PantryScreen apiUrl="https://api.example.net" getToken={getToken} onSignedOut={() => undefined} />);
+    await user.click(await screen.findByText("Add product", { selector: "summary" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("No token right now");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("option", { name: /gram/ });
   });
 
   it("shows why the server refused and keeps what was typed", async () => {
