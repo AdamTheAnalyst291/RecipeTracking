@@ -16,7 +16,7 @@ describe("daily bank sync timer", () => {
 
     await expect(runBankSyncTimer(() => Promise.reject(new Error(DETAIL)), services, { info: (m) => logs.push(m), error: (m) => logs.push(m) })).rejects.toThrow("First Platypus Bank");
 
-    expect(posts.map((p) => p.init?.body)).toEqual(["Bank sync failed. Open Money → Banks."]);
+    expect(posts.map((p) => p.init?.body)).toEqual(["Bank sync failed. Open Banks."]);
     for (const secret of ["First Platypus Bank", "0000", "the login details", "5c2c0ec8"]) expect(JSON.stringify(posts)).not.toContain(secret);
     expect(logs.join("\n")).toContain("the login details");
   });

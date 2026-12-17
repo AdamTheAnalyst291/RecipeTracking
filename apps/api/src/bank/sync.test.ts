@@ -58,7 +58,7 @@ function fakePlaid(byCursor: Record<string, PlaidChanges | Error>) {
 // account mask, Plaid's error text and code, and the access token.
 const SECRETS = ["First Platypus Bank", "Plaid Checking", "0000", "the login details of this item have changed", "ITEM_LOGIN_REQUIRED", ACCESS, "5c2c0ec8"];
 const DETAIL = `First Platypus Bank Plaid Checking ••0000: the login details of this item have changed (access_token=${ACCESS})`;
-const GENERIC = { title: "Kitchen bank sync failed", body: "Bank sync failed. Open Money → Banks." };
+const GENERIC = { title: "Kitchen bank sync failed", body: "Bank sync failed. Open Banks." };
 
 const first = changesFrom(fixture.first);
 const incremental = changesFrom(fixture.incremental);
