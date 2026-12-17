@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Banks } from "./Banks.js";
 import { openPlaidLink } from "./plaidLink.js";
+import { inMemoryBanksApi, sampleBank } from "./test-api.js";
 
 interface LinkOptions {
   onSuccess(publicToken: string, metadata: { institution: { name: string } | null }): void;
@@ -23,11 +28,16 @@ const link = {
   },
 };
 
-/** Opens Link, answering for Plaid's script, which jsdom doesn't fetch. */
+/** Waits for Link to open, answering for Plaid's script, which jsdom doesn't fetch. */
+const linkOpened = () =>
+  vi.waitFor(() => {
+    document.querySelector("script[src*='cdn.plaid.com']")?.dispatchEvent(new Event("load"));
+    expect(plaid.log).toContain("open");
+  });
+
 async function open() {
   const outcome = openPlaidLink("link-update-b1");
-  document.querySelector("script[src*='cdn.plaid.com']")?.dispatchEvent(new Event("load"));
-  await vi.waitFor(() => expect(plaid.log).toContain("open"));
+  await linkOpened();
   // In an object, so awaiting open() does not also await the outcome.
   return { outcome };
 }
@@ -51,7 +61,11 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
 
 describe("opening Plaid Link", () => {
   it("lets Link hide itself before removing it, when the person finishes", async () => {
@@ -83,5 +97,35 @@ describe("opening Plaid Link", () => {
     link.finish(null);
     await expect(outcome).resolves.toEqual({ publicToken: "public-sandbox-1", institution: null });
     await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+  });
+});
+
+describe("Reconnect through Plaid Link", () => {
+  async function reconnect() {
+    const api = inMemoryBanksApi({ banks: [sampleBank({ needsReconnect: true })] });
+    render(createElement(Banks, { api, openLink: openPlaidLink }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    await linkOpened();
+    return api;
+  }
+
+  it("syncs and stops asking to sign in again when the person finishes", async () => {
+    const api = await reconnect();
+    link.finish();
+    expect((await screen.findByRole("status")).textContent).toMatch(/Synced: 2 new/);
+    expect(api.calls).toEqual(["linkToken b1", "sync"]);
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
+  it.each([
+    ["without an error", null],
+    ["with an error", { error_code: "INTERNAL_SERVER_ERROR" }],
+  ])("leaves the screen usable when Link closes %s", async (_how, error) => {
+    const api = await reconnect();
+    link.close(error);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Reconnect" }).hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByRole("alert") !== null).toBe(error !== null);
+    expect(plaid.log).toContain("destroyed");
+    expect(api.calls).toEqual(["linkToken b1"]);
   });
 });
