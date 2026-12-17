@@ -8,7 +8,7 @@
  * asks anyone to sign in or reconnect from the notification itself.
  */
 const ALERTS = {
-  bankSyncFailed: { title: "Kitchen bank sync failed", body: "Bank sync failed. Open Money → Banks." },
+  bankSyncFailed: { title: "Kitchen bank sync failed", body: "Bank sync failed. Open Banks." },
   receiptReminder: { title: "Log your receipts", body: "Time to log this week's receipts." },
 } as const;
 
