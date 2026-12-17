@@ -6,7 +6,11 @@ import { Banks } from "./Banks.js";
 import type { OpenLink } from "./plaidLink.js";
 import { inMemoryBanksApi, sampleBank } from "./test-api.js";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
 vi.setConfig({ testTimeout: 20_000 });
 
 /** Plaid Link stand-in: "the person finished Link" with a Sandbox public token, or closed it. */
@@ -68,6 +72,55 @@ describe("the Connect bank screen", () => {
     await vi.waitFor(() => expect(api.calls).toEqual(["linkToken b1", "sync"]));
     expect(openLink).toHaveBeenCalledWith("link-update-b1");
     await vi.waitFor(() => expect(within(screen.getByRole("listitem", { name: /First Platypus Bank/ })).queryByRole("button", { name: "Reconnect" })).toBeNull());
+  });
+
+  it("syncs when the app is reopened after it was closed in the middle of Reconnect", async () => {
+    const api = inMemoryBanksApi({ banks: [sampleBank({ needsReconnect: true })] });
+    const { user } = open(api, vi.fn<OpenLink>(() => new Promise(() => {})));
+    await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+    await vi.waitFor(() => expect(api.calls).toEqual(["linkToken b1"]));
+
+    cleanup();
+    open(api);
+    expect((await screen.findByRole("status")).textContent).toMatch(/Synced: 2 new/);
+    expect(api.calls).toEqual(["linkToken b1", "sync"]);
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+
+    cleanup();
+    open(api);
+    await screen.findByRole("listitem", { name: /First Platypus Bank/ });
+    expect(api.calls).toEqual(["linkToken b1", "sync"]);
+  });
+
+  it("doesn't sync on reopening when the person closed Link without signing in", async () => {
+    const api = inMemoryBanksApi({ banks: [sampleBank({ needsReconnect: true })] });
+    const { user } = open(api, finishLink(null));
+    await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Reconnect" }).hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    cleanup();
+    open(api);
+    expect(await screen.findByRole("button", { name: "Reconnect" })).toBeTruthy();
+    expect(api.calls).toEqual(["linkToken b1"]);
+  });
+
+  it("doesn't sync on reopening long after an abandoned Reconnect", async () => {
+    const api = inMemoryBanksApi({ banks: [sampleBank({ needsReconnect: true })] });
+    const { user } = open(api, vi.fn<OpenLink>(() => new Promise(() => {})));
+    await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+    await vi.waitFor(() => expect(api.calls).toEqual(["linkToken b1"]));
+
+    cleanup();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61 * 60 * 1000);
+    open(api);
+    expect(await screen.findByRole("button", { name: "Reconnect" })).toBeTruthy();
+    expect(api.calls).toEqual(["linkToken b1"]);
+  });
+
+  it("in Sandbox, says what to choose when Plaid offers to save a phone number", async () => {
+    open();
+    expect((await screen.findByText(/Plaid Sandbox/)).textContent).toMatch(/Finish without saving/);
   });
 
   it("lists transactions the bank withdrew, for checking", async () => {

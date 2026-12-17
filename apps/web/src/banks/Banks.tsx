@@ -4,6 +4,7 @@ import { centsText } from "../money/format.js";
 import "../money/money.css";
 import type { BanksApi } from "./api.js";
 import type { OpenLink } from "./plaidLink.js";
+import { startReconnecting, stopReconnecting, takeInterruptedReconnect } from "./reconnecting.js";
 
 const reasonOf = (error: unknown) => (error instanceof Error && error.message ? error.message : "Something went wrong.");
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -27,22 +28,7 @@ export function Banks({ api, openLink }: Props) {
 
   const reload = useCallback(async () => setData(await api.banks()), [api]);
 
-  useEffect(() => {
-    let cancelled = false;
-    api.banks().then(
-      (d) => !cancelled && setData(d),
-      (error: unknown) => {
-        if (cancelled) return;
-        setData({ environment: "sandbox", banks: [] });
-        setProblem(reasonOf(error));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
-
-  const run = async (work: () => Promise<void>) => {
+  const run = useCallback(async (work: () => Promise<void>) => {
     setBusy(true);
     setNotice(null);
     setProblem(null);
@@ -53,13 +39,34 @@ export function Banks({ api, openLink }: Props) {
     } finally {
       setBusy(false);
     }
-  };
+  }, []);
 
-  const syncAndSay = async () => {
+  const syncAndSay = useCallback(async () => {
     const s = await api.syncNow();
     await reload();
     setNotice(s.failed > 0 ? `Synced with ${s.failed} failure(s): ${s.added} new, ${s.updated} updated.` : `Synced: ${s.added} new, ${s.updated} updated.`);
-  };
+  }, [api, reload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.banks().then(
+      (d) => {
+        if (cancelled) return;
+        setData(d);
+        // The app was closed before Link reported back: the login may well be repaired, so check.
+        const interrupted = takeInterruptedReconnect();
+        if (d.banks.some((b) => b.id === interrupted && b.needsReconnect)) void run(syncAndSay);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setData({ environment: "sandbox", banks: [] });
+        setProblem(reasonOf(error));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, run, syncAndSay]);
 
   const connect = () =>
     run(async () => {
@@ -73,7 +80,9 @@ export function Banks({ api, openLink }: Props) {
   const reconnect = (bank: ConnectedBank) =>
     run(async () => {
       // Update mode repairs the same login, so there's nothing to exchange afterwards.
-      const linked = await openLink(await api.linkToken(bank.id));
+      const linkToken = await api.linkToken(bank.id);
+      startReconnecting(bank.id);
+      const linked = await openLink(linkToken).finally(stopReconnecting);
       if (!linked) return;
       await syncAndSay();
     });
@@ -84,7 +93,7 @@ export function Banks({ api, openLink }: Props) {
     <section className="money" aria-labelledby="banks-heading">
       <h2 id="banks-heading">Banks</h2>
       {data?.environment === "sandbox" && (
-        <p className="money-meta">Plaid Sandbox: no real bank here. In Link, pick any bank and sign in with user_good and pass_good.</p>
+        <p className="money-meta">Plaid Sandbox: no real bank here. In Link, pick any bank and sign in with user_good and pass_good. If Plaid offers to save a phone number, choose "Finish without saving".</p>
       )}
       {problem && (
         <p role="alert" className="money-problem">
