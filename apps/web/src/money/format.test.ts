@@ -19,12 +19,25 @@ describe("dollarsToCents", () => {
     expect(dollarsToCents(" 24.37 ")).toBe(2437);
     expect(dollarsToCents("$1,024.5")).toBe(102450);
     expect(dollarsToCents("0.1")).toBe(10);
+    expect(dollarsToCents("1.5")).toBe(150);
+  });
+  it("reads an amount under a dollar with or without the leading zero (card $8)", () => {
+    expect(dollarsToCents("0.40")).toBe(40);
+    expect(dollarsToCents(".40")).toBe(40);
+    expect(dollarsToCents("$.40")).toBe(40);
+    expect(dollarsToCents(".4")).toBe(40);
+    expect(dollarsToCents(".05")).toBe(5);
   });
   it("gives undefined for what isn't an amount", () => {
     expect(dollarsToCents("")).toBeUndefined();
     expect(dollarsToCents("abc")).toBeUndefined();
     expect(dollarsToCents("1.234")).toBeUndefined();
     expect(dollarsToCents("-5")).toBeUndefined();
+    expect(dollarsToCents(".")).toBeUndefined();
+    expect(dollarsToCents("$")).toBeUndefined();
+    expect(dollarsToCents("$.")).toBeUndefined();
+    expect(dollarsToCents("5.")).toBeUndefined();
+    expect(dollarsToCents(".123")).toBeUndefined();
   });
 });
 

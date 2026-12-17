@@ -71,6 +71,42 @@ describe("the money screen: transactions", () => {
     expect(within(row("Sample Grocer")).getByText("Groceries −$60.00 · Household −$24.37")).toBeTruthy();
   });
 
+  it.each([
+    [".40", "83.97", 40],
+    ["0.40", "83.97", 40],
+    ["$.40", "83.97", 40],
+    ["1.5", "82.87", 150],
+  ])("takes %s as a part's amount", async (typed, rest, cents) => {
+    const { api, user } = open();
+    await screen.findByText("Sample Grocer");
+    await user.click(within(row("Sample Grocer")).getByRole("button", { name: "Split" }));
+    const editor = screen.getByRole("group", { name: "Split Sample Grocer" });
+    const amounts = within(editor).getAllByLabelText("Amount");
+    const cats = within(editor).getAllByLabelText("Category");
+    await user.selectOptions(cats[0]!, "Groceries");
+    await user.type(amounts[0]!, rest);
+    await user.selectOptions(cats[1]!, "Household");
+    await user.type(amounts[1]!, typed);
+    expect(within(editor).getByText("Adds up of $84.37")).toBeTruthy();
+    await user.click(within(editor).getByRole("button", { name: "Save split" }));
+    await vi.waitFor(() => expect(api.txs.find((t) => t.id === "t1")?.splits.map((s) => s.amountCents)).toEqual([cents - 8437, -cents]));
+  });
+
+  it.each([".", "abc", "", "1.234", ".123"])("won't save a split with '%s' as a part's amount", async (typed) => {
+    const { user } = open();
+    await screen.findByText("Sample Grocer");
+    await user.click(within(row("Sample Grocer")).getByRole("button", { name: "Split" }));
+    const editor = screen.getByRole("group", { name: "Split Sample Grocer" });
+    const amounts = within(editor).getAllByLabelText("Amount");
+    const cats = within(editor).getAllByLabelText("Category");
+    await user.selectOptions(cats[0]!, "Groceries");
+    await user.type(amounts[0]!, "84.37");
+    await user.selectOptions(cats[1]!, "Household");
+    if (typed) await user.type(amounts[1]!, typed);
+    expect(within(editor).getByText("Adds up of $84.37")).toBeTruthy();
+    expect((within(editor).getByRole("button", { name: "Save split" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("shows the API's refusal and keeps the editor open", async () => {
     const api = inMemoryMoneyApi();
     api.setSplits = async () => Promise.reject(new Error("The splits must add up to the transaction."));

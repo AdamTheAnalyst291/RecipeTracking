@@ -46,6 +46,28 @@ describe("the budget view", () => {
     expect(await within(line("Household")).findByText("$35.00 of $80.00")).toBeTruthy();
   });
 
+  it.each([
+    [".40", 40],
+    ["0.40", 40],
+    ["$.40", 40],
+    ["1.5", 150],
+  ])("takes %s as a budget amount", async (typed, cents) => {
+    const { api, user } = open();
+    await screen.findByRole("heading", { name: "November 2026" });
+    await user.click(within(line("Household")).getByRole("button", { name: "Set budget" }));
+    await user.type(within(line("Household")).getByLabelText("Monthly budget"), typed);
+    await user.click(within(line("Household")).getByRole("button", { name: "Save from November on" }));
+    await vi.waitFor(() => expect(api.calls).toContainEqual(["c-household", "2026-11", cents]));
+  });
+
+  it.each([".", "abc", "", "1.234", ".123"])("won't save '%s' as a budget amount", async (typed) => {
+    const { user } = open();
+    await screen.findByRole("heading", { name: "November 2026" });
+    await user.click(within(line("Household")).getByRole("button", { name: "Set budget" }));
+    if (typed) await user.type(within(line("Household")).getByLabelText("Monthly budget"), typed);
+    expect((within(line("Household")).getByRole("button", { name: "Save from November on" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("adds a budget for a category not listed yet", async () => {
     const { api, user } = open();
     await screen.findByRole("heading", { name: "November 2026" });
