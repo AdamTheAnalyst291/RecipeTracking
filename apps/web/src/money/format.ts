@@ -9,10 +9,10 @@ export function centsText(cents: number, { sign = true }: { sign?: boolean } = {
   return cents < 0 ? `−${text}` : `+${text}`;
 }
 
-/** A typed dollar amount ("24.37", "$1,024.5") as whole cents; undefined when it isn't one. */
+/** A typed dollar amount ("24.37", "$1,024.5", ".40") as whole cents; undefined when it isn't one. */
 export function dollarsToCents(typed: string): number | undefined {
   const clean = typed.trim().replace(/^\$/, "").replaceAll(",", "");
-  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(clean);
+  const match = /^(?=.*\d)(\d{0,9})(?:\.(\d{1,2}))?$/.exec(clean);
   if (!match) return undefined;
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
