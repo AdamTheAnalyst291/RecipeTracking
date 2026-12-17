@@ -89,18 +89,25 @@ Names carry a suffix derived from the subscription, environment and region, so t
 
 ## Secrets you add by hand
 
-Secrets go in the environment's Key Vault, never in git, GitHub or app settings. Terraform and the deploy identity never handle secret values, so you add them yourself, signed in as the subscription owner. First give yourself **Key Vault Secrets Officer** on the vault (portal: the vault, **Access control (IAM)**, **Add role assignment**): an RBAC vault doesn't let even an Owner read or write secrets without a data role.
+Secrets go in the environment's Key Vault, never in git, GitHub or app settings. Terraform and the deploy identity never handle secret values, so you add them yourself, signed in as the subscription owner. First give yourself **Key Vault Secrets Officer** on the vault (portal: the vault, **Access control (IAM)**, **Add role assignment**): an RBAC vault doesn't let even an Owner read or write secrets without a data role. To only read a secret, **Key Vault Secrets User** is enough; Secrets Officer also writes.
 
 | Secret name | What it is | Used by |
 |---|---|---|
 | `plaid-client-id` | Plaid client ID | Bank sync (cards $0 and $2) |
 | `plaid-secret` | Plaid secret: the **Sandbox** one in Dev's vault, the **Production** one in Prod's | Bank sync (cards $0 and $2) |
 | `household-members` | Entra object IDs of the people allowed in, comma-separated (today just yours) | Sign-in (card F4; see "Sign-in" below) |
-| `ntfy-topic` | The ntfy.sh topic the bank sync's failure alerts go to: a long random name of letters, digits, `-` and `_` (anyone who knows it can read the alerts). Subscribe to it in the ntfy phone app. | Bank sync alerts (card $2), and the nightly warehouse build's failure alerts (card W1) |
+| `ntfy-topic` | The ntfy.sh topic the bank sync's failure alerts go to: a long random name of letters, digits, `-` and `_` (anyone who knows it can read the alerts). Subscribe to it in the ntfy phone app (see "To read the topic back" below). | Bank sync alerts (card $2), and the nightly warehouse build's failure alerts (card W1) |
 
 Plaid access tokens are not on this list: the API writes one itself each time a bank is connected (`plaid-access-token-<item id>`), into a second vault that holds nothing else, `kv-kitchen-<env>-<suffix>-t` (Terraform output `token_vault_name`). The API can write there (Key Vault Secrets Officer) but only read the main vault, so nothing it does can change `household-members`. You don't add anything to the token vault.
 
 To make a phone alert topic: `powershell -NoProfile -Command "'kitchen-' + [guid]::NewGuid().ToString('N')"` gives a name; add it as `ntfy-topic` in both vaults (or a different one per environment), then subscribe to it in the ntfy app.
+
+To read the topic back, for example to subscribe a phone:
+
+1. Give yourself **Key Vault Secrets User** on the vault, as above. Even the Owner needs a data role to read a secret in the portal.
+2. Open the vault `kv-kitchen-<env>-<six characters>`, never the one ending `-t` (it holds the Plaid access tokens).
+3. Open **Objects**, **Secrets**, `ntfy-topic`, then its current version. Select **Show Secret Value** and copy the field **Secret Value**, not the **Secret Identifier** link, which starts with https.
+4. In the ntfy app: **+**, paste into **Topic name**, leave **Use another server** off, then **Subscribe**.
 
 Add or update one in the portal (the vault, **Objects**, **Secrets**, **Generate/Import**), or with the Azure CLI. Reading the value from a prompt keeps it out of your shell history:
 
