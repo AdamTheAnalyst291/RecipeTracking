@@ -3,7 +3,7 @@
 # this folder:
 #   uv pip compile requirements.in --generate-hashes --python-version 3.13 --python-platform x86_64-manylinux_2_28 -o requirements.txt
 # Dependabot (pip) bumps requirements.txt.
-dbt-core==1.12.7
+dbt-core==1.12.8
 # pyodbc talks to SQL Server through Microsoft's ODBC driver; azure-identity signs in with
 # the Azure CLI's session (OIDC in GitHub Actions).
 dbt-sqlserver[pyodbc,azure]==1.12.3
