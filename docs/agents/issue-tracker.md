@@ -3,7 +3,7 @@
 Tickets for this repo live on Trello, not GitHub Issues (ADR-14, ADR-20). Use the Trello connector.
 
 - **Personal Finance & Meal Planning System** board: the kitchen app (ADR-25). One list per milestone (`M1: Foundation` … `M7: Later`), plus `Content channel`, Doing and Done. Cards are named by code (`F1`, `K3`, `$2`, `W2a`, `C1`…).
-- **Home Lab** board: the laptop and the legacy apps until switch-over (S3), and repo tooling.
+- **Home Lab** board: repo tooling.
 
 ## Shape of a ticket
 

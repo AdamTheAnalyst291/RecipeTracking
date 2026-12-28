@@ -1,11 +1,10 @@
 # Notes for Claude
 
-- **Where this is going (ADR-25):** one kitchen app of our own replaces Mealie, Grocy and Actual Budget. Recipes, meal plans, pantry staples with prices, shopping lists, money (ADR-27), a warehouse (ADR-28) and an MCP endpoint for Claude (ADR-26). Plan and tickets: Trello board "Personal Finance & Meal Planning System", one list per milestone.
+- **Where this is going (ADR-25):** one kitchen app of our own, which replaced Mealie, Grocy and Actual Budget (switch-over done, legacy setup deleted in card S3). Recipes, meal plans, pantry staples with prices, shopping lists, money (ADR-27), a warehouse (ADR-28) and an MCP endpoint for Claude (ADR-26). Plan and tickets: Trello board "Personal Finance & Meal Planning System", one list per milestone.
 - **Stack, copied from Setlist:** pnpm + turbo monorepo; `apps/web` (React + Vite, installable mobile-first) on Static Web Apps Free; `apps/api` (Node 24 Functions, Flex Consumption); Azure SQL free tier; Key Vault; Terraform in `infra/`, deployed through GitHub OIDC. Subscription My-VibeCode, region `centralus`, resource groups `rg-kitchen-<env>`. Sign-in is Microsoft Entra, Adam only; the data model has a `household`.
 - **Environments:** merges to `main` deploy to Dev on their own. Every Prod deploy waits for Adam's approval in the `prod` GitHub Environment.
-- **Until switch-over (card S3):** the old laptop setup still runs and is the live system. Mealie, Grocy, Actual Budget and the kitchen bridge (`bridge/`, Plaid sync into Actual, from ADR-22) run under Docker Desktop through `.\mealie.cmd` and `mealie.ps1` (keep it Windows PowerShell 5.1 compatible). Card F1 moves these files to `legacy/`; S3 deletes them. Their data is in fixed-name Docker volumes (`mealie-data`, `grocy-data`, `actual-data`, `bridge-data`). Reuse the bridge's Plaid logic (`bridge/src/plaid.ts`, `sync.ts`, `convert.ts`) as prior art for card $2.
 - Pinned versions only: Docker images, npm packages, Terraform providers. Dependabot bumps them. Never `latest`.
-- Secrets live in Key Vault (cloud) or `.env` (legacy laptop). Never in git, chat, app settings or skills.
+- Secrets live in Key Vault (cloud). Never in git, chat, app settings or skills.
 - Docs: Notion page "Home Server". Update it, and the Trello cards, when something changes.
 - Decisions: Notion database "Decisions" under Home Server (https://app.notion.com/p/9ff4eae7895e41f5b290222abad9a118). Check it before changing how things work; a new decision is a new ADR page (Proposed, then Accepted), never an edit to an accepted one. Cite the ADR number and Trello card in PR descriptions.
 
@@ -60,7 +59,6 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 A child decides everything else itself, but asks the parent first:
 
 - before running Terraform `apply`, or anything that touches Prod
-- before running `docker compose` or any `mealie.cmd` command that starts, stops, updates or restores apps: the project and volume names are fixed, so it acts on Adam's real legacy apps from any worktree
 - before touching real data, bank sync, Key Vault, `.env`, API tokens or anything else secret
 - before creating or changing anything that could cost money (Azure resources, paid services, Anthropic API calls)
 - before changing GitHub, Azure, Trello board or Notion settings
@@ -89,7 +87,7 @@ The parent does this at "run the board", before starting any child, and again af
 
 1. On each card in Doing, tick the steps that a merged PR or a deploy run proves. Where a step mixes a proven action with an unproven one, split it and tick the proven part.
 2. Set `Needs Adam` or `Claude can do` from the next unchecked step, and remove the other.
-3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`) and, until S3, the result of the laptop's "Mealie" scheduled tasks (read only). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
+3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
 4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat), with a link to each open walkthrough. He never has to open Trello.
 5. When he says what passed, tick those steps and add a dated comment with what he saw. Never tick a step before it could have happened.
 
