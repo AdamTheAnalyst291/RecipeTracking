@@ -99,7 +99,6 @@ apps/web/src/recipes/RecipeCard.tsx and RecipeCard.test.tsx. Files Adam merges h
 
 STOP AND ASK THE PARENT BEFORE
 - running Terraform apply, or anything that touches Prod
-- docker compose or any mealie.cmd command that starts, stops, updates or restores apps
 - touching real data, bank sync, Key Vault, .env, API tokens or anything else secret
 - creating or changing anything that could cost money
 - changing GitHub, Azure, Trello board or Notion settings

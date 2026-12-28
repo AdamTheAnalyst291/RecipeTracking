@@ -1,6 +1,4 @@
 .env
-backups/
-*.tar.gz
 
 # monorepo
 node_modules

@@ -6,10 +6,6 @@ The shared rules for every agent are in `AGENTS.md`, loaded here:
 
 This file holds only what applies to Claude.
 
-## Legacy laptop
-
-- **Until switch-over (card S3):** the old laptop setup still runs and is the live system. Mealie, Grocy, Actual Budget and the kitchen bridge (`bridge/`, Plaid sync into Actual, from ADR-22) run under Docker Desktop through `.\mealie.cmd` and `mealie.ps1` (keep it Windows PowerShell 5.1 compatible). Card F1 moves these files to `legacy/`; S3 deletes them. Their data is in fixed-name Docker volumes (`mealie-data`, `grocy-data`, `actual-data`, `bridge-data`). Reuse the bridge's Plaid logic (`bridge/src/plaid.ts`, `sync.ts`, `convert.ts`) as prior art for card $2.
-
 ## Claude session tooling
 
 ### Models and the advisor

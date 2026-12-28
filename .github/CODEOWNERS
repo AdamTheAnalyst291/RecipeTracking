@@ -42,4 +42,3 @@
 /apps/web/src/banks/                      @AdamTheAnalyst291
 /warehouse/models/marts/mart_monthly_spend_by_category.sql   @AdamTheAnalyst291
 /warehouse/models/marts/mart_grocery_spend_vs_plan_weekly.sql @AdamTheAnalyst291
-/legacy/bridge/                           @AdamTheAnalyst291
