@@ -17,6 +17,8 @@ Tickets for this repo live on Trello, not GitHub Issues (ADR-14, ADR-20). Use th
 - A task bigger than about 8 steps or one work session becomes several cards. The parent card keeps a **Parts** checklist whose items are the child cards' URLs.
 - Never edit or delete comments. Add a dated comment instead.
 
+To hand a card to a child session in any AI tool, fill `docs/agents/card-brief-template.md`.
+
 ## Labels
 
 | Label | Meaning |
