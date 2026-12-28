@@ -52,12 +52,7 @@ STOP AND ASK THE PARENT BEFORE
 <paste the list from "When a child stops and asks" in CLAUDE.md>
 
 BUILD
-1. Do the [Claude] steps test-first where there is code.
-2. Run the checks the card names, then the full test suite.
-3. Review your diff against the card's Done when line.
-4. Rebase onto the latest main.
-5. Open the pull request. Put Card: and Decision: at the top, and the Done when line as a checklist.
-6. Wait for CI to pass, then report: pull request link, what passed, what is left.
+Follow "How a child builds a card" in AGENTS.md (CLAUDE.md until AGENTS.md exists). Report back with the pull request link, what passed and what is left.
 
 OPTIONAL, CLAUDE CODE ONLY
 - Consult the advisor before a design choice and before reporting done (skip on Auth, money and infra cards).
@@ -103,15 +98,18 @@ FILES YOU CHANGE
 apps/web/src/recipes/RecipeCard.tsx and RecipeCard.test.tsx. Files Adam merges himself: none of these.
 
 STOP AND ASK THE PARENT BEFORE
-<the list pasted from "When a child stops and asks" in CLAUDE.md>
+- running Terraform apply, or anything that touches Prod
+- docker compose or any mealie.cmd command that starts, stops, updates or restores apps
+- touching real data, bank sync, Key Vault, .env, API tokens or anything else secret
+- creating or changing anything that could cost money
+- changing GitHub, Azure, Trello board or Notion settings
+- signing in to anything, or changing which account gh, git or az uses
+- anything destructive (deleting data, resources, cards or branches, force pushes)
+- the card being unclear or conflicting with an ADR or the glossary
+- the same blocker failing twice
 
 BUILD
-1. Do the [Claude] steps test-first where there is code.
-2. Run the checks the card names, then the full test suite.
-3. Review your diff against the card's Done when line.
-4. Rebase onto the latest main.
-5. Open the pull request. Put Card: and Decision: at the top, and the Done when line as a checklist.
-6. Wait for CI to pass, then report: pull request link, what passed, what is left.
+Follow "How a child builds a card" in AGENTS.md (CLAUDE.md until AGENTS.md exists). Report back with the pull request link, what passed and what is left.
 
 OPTIONAL, CLAUDE CODE ONLY
 - Consult the advisor before a design choice and before reporting done.
