@@ -1,8 +1,9 @@
-# Files Adam merges himself (CLAUDE.md "Review and merge", card SEC1, ADR "Agents work under
+# Files Adam merges himself (AGENTS.md "Review and merge", card SEC1, ADR "Agents work under
 # their own limited GitHub account"). main requires a Code Owner's approval for any pull
 # request that touches these, so an agent can't merge them on its own.
 
 # Agent rules, and this file itself (it sits under .github/)
+/AGENTS.md                                @AdamTheAnalyst291
 /CLAUDE.md                                @AdamTheAnalyst291
 /docs/agents/                             @AdamTheAnalyst291
 
