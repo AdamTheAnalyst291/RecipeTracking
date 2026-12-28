@@ -24,5 +24,5 @@ This file holds only what applies to Claude.
 
 ### Sessions
 
-- A child turns on Auto-fix for its pull request before it waits for CI (step 6 in `AGENTS.md`).
+- A child turns on Auto-fix for its pull request before it waits for CI (the last step of "How a child builds a card" in `AGENTS.md`).
 - Each walkthrough session runs on Claude Sonnet 5.5 in the main checkout (`use_worktree: false`).

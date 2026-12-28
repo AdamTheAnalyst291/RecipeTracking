@@ -35,7 +35,7 @@ Each skill is one file, `.claude/skills/<name>/SKILL.md`. For a task in the tabl
 | Edit `GLOSSARY.md` or record an ADR | `domain-modeling` |
 | Question-asking loop that `grill-me`, `grill-with-docs` and `domain-modeling` call | `grilling` |
 
-Engineering skills from Matt Pocock's set live in `.claude/skills` (see its README; ADR-21).
+Engineering skills from Matt Pocock's set live in `.claude/skills` (see `.claude/skills/README.md`; ADR-21).
 
 ### Issue tracker
 
@@ -51,7 +51,7 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 
 ### Roles
 
-- **Parent session (quarterback).** Runs the board, proposes or starts child sessions, answers the children's questions or passes them to Adam, reviews each pull request, and keeps the Trello cards and the Notion Home Server page up to date. It never writes ticket code. The only files it changes itself are agent and planning docs such as this one.
+- **Parent session (quarterback).** Runs the board, proposes or starts child sessions, answers the children's questions or passes them to Adam, reviews each pull request, and keeps the Trello cards and the Notion Home Server page up to date. It never writes ticket code. The only files it changes itself are agent and planning docs such as `AGENTS.md`, `CLAUDE.md` and `docs/agents/`.
 - **Child session.** Builds exactly one card, on one branch, ending in one pull request.
 - **Walkthrough session.** Takes Adam through one card's `[Adam]` steps (see "Walkthroughs").
 - **Subagents.** Short helper jobs inside a turn only: checking a fact on a web page, searching the code, an independent review. Never a card.
@@ -65,7 +65,7 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 
 ### How a child builds a card
 
-1. Move the card to Doing. Read it (description, Steps, comments), the ADRs it links, `GLOSSARY.md` and this file.
+1. Move the card to Doing. Read it (description, Steps, comments), the ADRs it links, `GLOSSARY.md` and `AGENTS.md`.
 2. Do the card's `[Claude]` steps. Build test-first with the `tdd` skill against fixtures. Typecheck and run single test files often, and the full suite at the end.
 3. Review the diff with the `code-review` skill and fix what it finds.
 4. Rebase onto the latest `main`, fix any conflicts, and rerun the tests.
@@ -90,7 +90,7 @@ The parent passes on to Adam whatever only he can decide.
 
 ### Review and merge
 
-- A different model than the one that built the card reviews every pull request. Claude's advisor is an extra on top of that (see `CLAUDE.md`).
+- A different model than the one that built the card reviews every pull request. Claude's advisor, described in `CLAUDE.md`, is an extra on top of that.
 - The parent reviews every pull request:
   - CI checks pass
   - the card's `Done when:` line is met
@@ -116,7 +116,7 @@ The parent does this at "run the board", before starting any child, and again af
 Adam's own steps get sessions too, so they move alongside the building.
 
 - After a close-out, the parent starts (not just proposes) a walkthrough for each card whose next unchecked step is an `[Adam]` step he can do now, oldest milestone first, until 3 are open. It checks the linked sessions first: one per card. ADR-36's limit doesn't hold walkthroughs back.
-- Each only reads: no edits to the repo, Trello or Notion, and no commands that start or stop apps. While one is open, the parent does its own branches in a separate worktree.
+- Each walkthrough only reads: no edits to the repo, Trello or Notion, and no commands that start or stop apps. While one is open, the parent does its own branches in a separate worktree.
 - The brief has it:
   - read the card, and check screen names against `apps/web/src`
   - give one step at a time, say what Adam should see, and wait for his answer
