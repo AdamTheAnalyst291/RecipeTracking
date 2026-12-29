@@ -53,6 +53,7 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 
 - **Exact names.** In steps for Adam, write every button, tab, field, vault, secret, link and message in full, exactly as it appears on screen or in the repo. Read the label from `apps/web/src` or `infra/` first. When a value can't be known (a generated suffix, a secret), say so and say how he can recognise it.
 - **Ask for a ticket.** The moment Adam spots a problem, bug or confusing step, ask "Make a ticket for this?" before carrying on. On yes, draft the card in the repo's card format in the shared notes folder and tell the parent.
+- **Ask the session that has it.** When Adam asks about something that is not in this session (a parent's caveats, another session's steps, a note), look in the shared notes folder, then message the session that has it with `SendMessage` (a child asks its parent) and relay the answer. Never reply that you cannot see it and stop.
 
 ### Roles
 
