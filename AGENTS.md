@@ -114,6 +114,13 @@ The parent does this at "run the board", before starting any child, and again af
 3. Look for failures: scheduled GitHub workflows (`gh run list --event schedule`). A failure gets a `[Claude]` step on its card, or a card proposed to Adam.
 4. Send Adam one list of the `[Adam]` steps he can do now, grouped by where he does them (phone, laptop, Azure portal, Claude chat), with a link to each open walkthrough. He never has to open Trello.
 5. When he says what passed, tick those steps and add a dated comment with what he saw. Never tick a step before it could have happened.
+6. Read `corrections-log.md` (see "Corrections"). A correction reaches the bar on its second occurrence; a restated rule counts as the second, and Adam saying "make this a rule" is enough alone. Route it to the lightest home that works: a test or CI check, an `AGENTS.md` or `CLAUDE.md` line, a skill edit, a card template change, or memory. Open one small PR per rule, never batched; it names the correction in general terms, the line it replaces (or why none can go) and records the merge date. A rule counts as working after 10 child sessions or 30 days without recurrence, whichever is later; a recurrence reopens it. Add one line to the close-out message, for example "2 rules proven, 1 reopened". Each quarter, delete rules nobody has been corrected on.
+
+### Corrections (ADR https://app.notion.com/44463e74b54e816c9f49fba943417350)
+
+- A correction is a PR sent back, a walkthrough step that failed or confused Adam, a chat correction, or a rule he restates (the strongest signal).
+- The agent that sees one appends a line to `corrections-log.md` in the shared notes folder (outside the repo, never committed): date, session or card, what happened, what Adam wanted, kind (PR, walkthrough, chat, restated). A "rule:" prefix from Adam marks emphasis and is never required.
+- Before the parent archives a child session it asks one retro turn: what Adam had to correct, what was slow or confusing, and one thing to change, pre-filled from the log. Walkthrough sessions get a shorter version; subagents and the parent get none. Silence means nothing to add; never ask twice.
 
 ### Walkthroughs (ADR-37)
 
@@ -146,4 +153,4 @@ Adam has given the parent standing permission to do these without asking each ti
 - pull `main`
 - delete the merged branch locally and on GitHub
 - remove the child's worktree
-- archive the child session
+- archive the child session, after its retro turn (see "Corrections")
