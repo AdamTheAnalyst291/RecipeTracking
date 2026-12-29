@@ -159,6 +159,16 @@ function ItemRow({ item, busy, onToggle, onRemove }: { item: ShoppingItem; busy:
         <span className="shopping-name">{item.name}</span>
         {amount && <span className="shopping-amount">{amount}</span>}
       </label>
+      {item.uncounted && (
+        <p className="shopping-uncounted">
+          {Math.round(item.uncounted.quantity * 100) / 100} {item.uncounted.unit} in stock can't be counted{item.unit ? ` against ${item.unit}` : ""}: no measure for this food yet. Add one in Pantry, under “To confirm”, or change the product's unit on its Pantry card.
+        </p>
+      )}
+      {item.estimated && (
+        <p className="shopping-uncounted shopping-estimated" role="note">
+          Estimate: {Math.round(item.estimated.quantity * 100) / 100} {item.estimated.unit} in stock was counted by an estimate, not a measurement. Check it in Pantry, under “To confirm”.
+        </p>
+      )}
       {item.source === "manual" && (
         <button type="button" aria-label={`Remove ${item.name}`} disabled={busy} onClick={onRemove}>
           Remove

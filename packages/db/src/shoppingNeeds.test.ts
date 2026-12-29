@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { makeMeasureConvert, type FoodMeasures, type UnitInfo } from "./measures.js";
 import { calculateNeeds, type PlannedLine, type StockLine } from "./shoppingNeeds.js";
 
 // Made-up units and foods; ids are short strings.
@@ -27,6 +28,7 @@ const stock = (food: string, quantity: number, unit: typeof G): StockLine => ({
   foodId: food.toLowerCase(),
   quantity,
   unitId: unit.unitId,
+  unit: unit.unit,
   unitKind: unit.kind,
 });
 const summary = (needs: ReturnType<typeof calculateNeeds>) => needs.map((n) => `${n.food}: ${n.quantity ?? "-"} ${n.unit ?? ""}`.trim());
@@ -101,5 +103,64 @@ describe("calculateNeeds", () => {
   it("rounds away floating-point noise", () => {
     const needs = calculateNeeds([line("Milk", 0.1, KG, 1, 1), line("Milk", 0.2, KG, 1, 1)], [], convert);
     expect(needs[0]?.quantity).toBe(0.3);
+  });
+
+  describe("across unit kinds (ADR-40)", () => {
+    const units: UnitInfo[] = [
+      { id: "g", kind: "mass", toBase: 1 },
+      { id: "kg", kind: "mass", toBase: 1000 },
+      { id: "tsp", kind: "volume", toBase: 5 },
+      { id: "ea", kind: "count", toBase: 1 },
+    ];
+    const none = { gramsPerMl: null, gramsPerMlEstimate: false, gramsPerEach: null, gramsPerEachEstimate: false };
+    const measures: FoodMeasures[] = [
+      { ...none, foodId: "cumin", gramsPerMl: 0.4 },
+      { ...none, foodId: "onion", gramsPerEach: 100, gramsPerEachEstimate: true },
+    ];
+    const measure = makeMeasureConvert(units, measures);
+    const OZ = { unitId: "g", unit: "g", kind: "mass" };
+
+    it("leaves off a staple in a weight when a measure joins it to the recipe's volume", () => {
+      // 2 tsp = 10 ml = 4 g; 12 g in stock covers it.
+      expect(calculateNeeds([line("Cumin", 2, TSP, 1, 1)], [stock("Cumin", 12, OZ)], convert, measure)).toEqual([]);
+    });
+
+    it("subtracts only what the measure says the stock covers", () => {
+      // 2 g of cumin = 5 ml = 1 tsp, so 1 tsp is still needed.
+      expect(summary(calculateNeeds([line("Cumin", 2, TSP, 1, 1)], [stock("Cumin", 2, OZ)], convert, measure))).toEqual(["Cumin: 1 tsp"]);
+    });
+
+    it("says what was left out when no measure joins the units", () => {
+      const needs = calculateNeeds([line("Coriander", 2, TSP, 1, 1)], [stock("Coriander", 12, OZ)], convert, measure);
+      expect(summary(needs)).toEqual(["Coriander: 2 tsp"]);
+      expect(needs[0]?.uncounted).toEqual({ quantity: 12, unitId: "g", unit: "g" });
+      expect(needs[0]?.estimated).toBeNull();
+    });
+
+    it("never applies one food's measure to another", () => {
+      const needs = calculateNeeds([line("Coriander", 2, TSP, 1, 1)], [stock("Coriander", 12, OZ)], convert, measure);
+      expect(needs[0]?.quantity).toBe(2);
+    });
+
+    it("counts by an estimate and says so, for a line with no unit", () => {
+      // 2 onions = 200 g by the estimate; 150 g leaves 0.5.
+      const needs = calculateNeeds([line("Onion", 2, null, 1, 1)], [stock("Onion", 150, OZ)], convert, measure);
+      expect(summary(needs)).toEqual(["Onion: 0.5"]);
+      expect(needs[0]?.estimated).toEqual({ quantity: 150, unitId: "g", unit: "g" });
+    });
+
+    it("does not report an estimate when a stocked staple fully covers a measured line", () => {
+      const needs = calculateNeeds([line("Cumin", 2, TSP, 1, 1)], [stock("Cumin", 1, OZ)], convert, measure);
+      expect(needs[0]?.estimated).toBeNull();
+    });
+
+    it("still leaves off an in-stock staple in the right kind of unit", () => {
+      expect(calculateNeeds([line("Cumin", 2, TSP, 1, 1)], [stock("Cumin", 2, TSP)], convert, measure)).toEqual([]);
+    });
+
+    it("adds up stock left out in the first unit it is held in", () => {
+      const needs = calculateNeeds([line("Coriander", 2, TSP, 1, 1)], [stock("Coriander", 1, KG), stock("Coriander", 500, G)], convert, measure);
+      expect(needs[0]?.uncounted).toEqual({ quantity: 1.5, unitId: "kg", unit: "kg" });
+    });
   });
 });

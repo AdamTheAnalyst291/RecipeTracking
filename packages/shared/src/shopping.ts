@@ -10,6 +10,10 @@ export interface ShoppingItem {
   /** `plan`: worked out from the meal plan. `manual`: added by hand. */
   source: "plan" | "manual";
   checked: boolean;
+  /** In-stock amount the sum left out because no recorded measure joins its unit to this line's (ADR-40). */
+  uncounted: { quantity: number; unit: string } | null;
+  /** In-stock amount counted by an estimate rather than a measure. */
+  estimated: { quantity: number; unit: string } | null;
 }
 
 /** A list built for the days `start` to `end` inclusive (`YYYY-MM-DD`). `createdAt` is ISO 8601, UTC. */

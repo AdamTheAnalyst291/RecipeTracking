@@ -88,7 +88,18 @@ function parseChange(body: Record<string, unknown>): PantryProductChange {
   const staple = optional<boolean>(body, "staple", "boolean");
   if (staple !== undefined) change.staple = staple;
   if (body.price !== undefined) change.price = parsePrice(body.price);
-  if (Object.keys(change).length === 0) throw new BadRequest("Send at least one of stock, staple or price.");
+  if (body.unit !== undefined) {
+    const unit = body.unit;
+    if (!isObject(unit)) throw new BadRequest("unit must be { unitId, stockQuantity }.");
+    const unitId = required(unit, "unitId");
+    if (!GUID.test(unitId)) throw new BadRequest("unitId must be an ID.");
+    const stockQuantity = optional<number>(unit, "stockQuantity", "number");
+    if (stockQuantity === undefined) throw new BadRequest("unit.stockQuantity is required: say how much is there in the new unit.");
+    // One change at a time, so there is no question which applies first: the unit change sets its own stock and clears the price.
+    if (change.stock || change.price || change.staple !== undefined) throw new BadRequest("Change the unit on its own, apart from stock, price and staple.");
+    change.unit = { unitId, stockQuantity };
+  }
+  if (Object.keys(change).length === 0) throw new BadRequest("Send at least one of stock, staple, price or unit.");
   return change;
 }
 
@@ -140,8 +151,10 @@ export function createPantryHandlers(access: PantryAccess): Record<"list" | "opt
         // Check the whole change first, so a bad price can't arrive after the stock has already moved.
         if (change.stock) validateStockChange(change.stock);
         if (change.price) validatePrice(change.price);
+        if (change.unit) validateStockChange({ set: change.unit.stockQuantity });
         const { pantry, householdId } = await access(user);
         let product;
+        if (change.unit) product = await pantry.setUnit(householdId, id, change.unit.unitId, change.unit.stockQuantity);
         if (change.stock) product = await pantry.adjustStock(householdId, id, change.stock);
         if (change.staple !== undefined) product = await pantry.setStaple(householdId, id, change.staple);
         if (change.price) product = await pantry.setPrice(householdId, id, change.price);

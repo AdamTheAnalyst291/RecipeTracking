@@ -62,10 +62,24 @@ export {
   createCooking,
   type CookOptions,
   type CookResult,
+  type EstimatedStock,
+  type UncountedStock,
   type Cooking,
   type Shortfall,
   type UsedStock,
 } from "./cooking.js";
+export {
+  FoodMeasureError,
+  createFoodMeasures,
+  loadMeasureConvert,
+  type FoodMeasuresStore,
+  type MeasureChoice,
+  type MeasureInboxItem,
+  type MeasureResult,
+  type MeasureSuggestion,
+  type TypedMeasureInput,
+} from "./foodMeasures.js";
+export { makeMeasureConvert, type FoodMeasures, type MeasureConvert } from "./measures.js";
 export { matchUnit } from "./mealie/map.js";
 export {
   MAX_SEARCH_OFFSET,

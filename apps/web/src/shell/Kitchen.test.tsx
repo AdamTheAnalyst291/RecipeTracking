@@ -28,7 +28,7 @@ beforeEach(() => {
   // The pantry screen calls the API itself.
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => new Response(url.endsWith("/options") ? '{"foods":[],"units":[]}' : '{"products":[]}', { status: 200 })),
+    vi.fn(async (url: string) => new Response(url.endsWith("/options") ? '{"foods":[],"units":[]}' : url.endsWith("/measures/inbox") ? '{"items":[]}' : '{"products":[]}', { status: 200 })),
   );
 });
 afterEach(() => {

@@ -109,6 +109,15 @@ The blocks below are written for Prod (`env=prod`). Only made-up data goes into 
 
 12. **Proof:** in GitHub, run **Actions → Deploy Prod → Run workflow** on `main` and approve it (for Dev, **Deploy Dev**). Its **Apply the migrations** step signs in as the deploy identity, so a green run means it's back. Its `terraform plan` shouldn't list a change to the SQL server's administrator; if it does, the apply corrects it.
 
+## Loading USDA measures (card K13)
+
+The app turns "12 oz of cumin in stock" into teaspoons only with a measure it can point to (ADR-40). The public source is the USDA FoodData Central tables of household measures ("1 tsp = 2.1 g"), which are CC0. `pnpm.cmd --filter @kitchen/db import:usda` loads them into the `reference_food` and `reference_measure` tables. It holds no household data, and running it again changes nothing that is already there.
+
+1. **Download the SR Legacy file** from [fdc.nal.usda.gov/download-datasets](https://fdc.nal.usda.gov/download-datasets/) ("SR Legacy", CSV), and unzip it into its own new folder, for example `C:\usda-sr-legacy`. The command reads three files from that folder: `food.csv`, `food_portion.csv` and `measure_unit.csv`. Foundation Foods works the same way: use `usda-foundation` below.
+2. **Look before loading**: `pnpm.cmd --filter @kitchen/db import:usda -- C:\usda-sr-legacy usda-sr-legacy --dry-run` reads the files and prints how many measures it would keep and why it drops the rest, without touching a database. If it says a file has no column it expects, the USDA files changed shape: stop and tell Claude the message.
+3. **Weak rows**: some SR Legacy rows rest on one or two samples. Add `--min-data-points 3` (or another number) to drop rows with fewer. The cutoff is yours to set after reading the dry run; a row that doesn't say how many samples it has is kept.
+4. **Load it into Dev**: get into Dev's database with [the steps above](#reaching-the-database-from-your-laptop-the-imports) (`env=dev`), then run the same command without `--dry-run`, and finish with step D. Do the same for Prod after Dev looks right.
+
 ## Sample transactions in Dev (card $1)
 
 Until Plaid is connected (card $2), the money screens have nothing to show. `pnpm.cmd --filter @kitchen/db import:sample-money` loads five made-up transactions on two made-up accounts (`packages/db/test-fixtures/plaid-transactions.json`) into a database, through the same import Plaid will use. Running it again updates them rather than adding copies. It refuses a server or database whose name says Prod.
