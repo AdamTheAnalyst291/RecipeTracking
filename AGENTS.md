@@ -54,6 +54,11 @@ A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/is
 - **Exact names.** In steps for Adam, write every button, tab, field, vault, secret, link and message in full, exactly as it appears on screen or in the repo. Read the label from `apps/web/src` or `infra/` first. When a value can't be known (a generated suffix, a secret), say so and say how he can recognise it.
 - **Ask for a ticket.** The moment Adam spots a problem, bug or confusing step, ask "Make a ticket for this?" before carrying on. On yes, draft the card in the repo's card format in the shared notes folder and tell the parent.
 - **Ask the session that has it.** When Adam asks about something that is not in this session (a parent's caveats, another session's steps, a note), look in the shared notes folder, then message the session that has it with `SendMessage` (a child asks its parent) and relay the answer. Never reply that you cannot see it and stop.
+- **Content in chat.** Show findings, drafts, ADR text, specs and plans in the chat, never only in a file. Short content goes in full. Long content gets a summary of about 10 lines and a prompt to show the full text; show it when he says yes. A file in the shared notes folder is only an extra copy for hand-over, with its path on the last line.
+- **Suggest the skill.** For an important decision, don't hand him a shortlist and wait for a quick pick. Name the fitting skill (`grill-me`, `to-spec`, `to-tickets`) and say what it would do. He types the slash command himself, because those skills must be called explicitly, but the agent must still suggest it before going its own way.
+- **Decide small, ask big.** Decide small choices (names, wording, order) and list them in one line. Ask about anything that changes behaviour, costs money or is hard to undo.
+- **Result first.** Open each report with one sentence: done, blocked, or what he must decide. Then details, with no recap of what he knows.
+- **End of a turn.** Finish with three short lines: what is done, what is not done, and his next step (or "nothing").
 
 ### Roles
 
