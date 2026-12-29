@@ -37,6 +37,7 @@ CREATE TABLE food_reference_link (
   reference_food_id UNIQUEIDENTIFIER NOT NULL CONSTRAINT fk_food_reference_link_reference REFERENCES reference_food (id),
   chosen_density_id UNIQUEIDENTIFIER NULL CONSTRAINT fk_food_reference_link_density REFERENCES reference_measure (id),
   chosen_each_id    UNIQUEIDENTIFIER NULL CONSTRAINT fk_food_reference_link_each REFERENCES reference_measure (id),
+  how               VARCHAR(10)      NOT NULL CONSTRAINT df_food_reference_link_how DEFAULT 'confirmed' CONSTRAINT ck_food_reference_link_how CHECK (how IN ('confirmed')),
   confirmed_at      DATETIME2(0)     NOT NULL CONSTRAINT df_food_reference_link_confirmed DEFAULT SYSUTCDATETIME()
 );
 
@@ -51,6 +52,10 @@ CREATE TABLE food_measure (
   value           DECIMAL(12, 6)   NOT NULL CONSTRAINT ck_food_measure_value CHECK (value > 0),
   tier            VARCHAR(10)      NOT NULL CONSTRAINT ck_food_measure_tier CHECK (tier IN ('measured', 'estimate')),
   typed_text      NVARCHAR(100)    NOT NULL,
+  -- how it was made: typed by the household. pilot_seed marks values entered while the app is
+  -- being seeded by hand, so they can be told apart from later ones and checked against the reference.
+  how             VARCHAR(10)      NOT NULL CONSTRAINT df_food_measure_how DEFAULT 'typed' CONSTRAINT ck_food_measure_how CHECK (how IN ('typed')),
+  pilot_seed      BIT              NOT NULL CONSTRAINT df_food_measure_pilot_seed DEFAULT 1,
   reference_value DECIMAL(12, 6)   NULL,
   error_percent   DECIMAL(9, 2)    NULL,
   recorded_at     DATETIME2(0)     NOT NULL CONSTRAINT df_food_measure_recorded DEFAULT SYSUTCDATETIME(),

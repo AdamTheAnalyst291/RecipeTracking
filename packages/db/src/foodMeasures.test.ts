@@ -156,6 +156,8 @@ describe.skipIf(!testServer)("measures across unit kinds", () => {
     const row = (await pool.request().input("f", cumin).query("SELECT reference_value, error_percent FROM food_measure WHERE food_id = @f AND superseded_at IS NULL")).recordset[0];
     expect(Number(row.reference_value)).toBeCloseTo(0.4, 6);
     expect(Number(row.error_percent)).toBeCloseTo(typed.errorPercent!, 2);
+    const made = (await pool.request().input("f", cumin).query("SELECT how, pilot_seed FROM food_measure WHERE food_id = @f AND superseded_at IS NULL")).recordset[0];
+    expect(made).toMatchObject({ how: "typed", pilot_seed: true });
   });
 
   it("keeps the earlier measure as history when a new one replaces it", async () => {
