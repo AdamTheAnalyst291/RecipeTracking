@@ -1,4 +1,4 @@
--- Measures that join weight, volume and count for one food (card K13, ADR-40). Adds four tables
+-- Measures that join weight, volume and count for one food (card K13, ADR-40). Adds five tables
 -- and four nullable columns on shopping_list_item; no row is changed and nothing is dropped. Relies on 0001 (food,
 -- household, unit) and 0007 (shopping_list_item).
 
@@ -53,10 +53,9 @@ CREATE TABLE food_measure (
   tier            VARCHAR(10)      NOT NULL CONSTRAINT ck_food_measure_tier CHECK (tier IN ('measured', 'estimate')),
   typed_text      NVARCHAR(100)    NOT NULL,
   -- how it was made: typed by the household. pilot_seed marks values entered while the app is
-  -- being seeded by hand, so they can be told apart from later ones and checked against the reference. The app sets
-  -- it on every write (see FoodMeasuresOptions); there is no default to leave it tagged by accident.
-  how             VARCHAR(10)      NOT NULL CONSTRAINT ck_food_measure_how CHECK (how IN ('typed')),
-  pilot_seed      BIT              NOT NULL,
+  -- being seeded by hand, so they can be told apart from later ones and checked against the reference.
+  how             VARCHAR(10)      NOT NULL CONSTRAINT df_food_measure_how DEFAULT 'typed' CONSTRAINT ck_food_measure_how CHECK (how IN ('typed')),
+  pilot_seed      BIT              NOT NULL CONSTRAINT df_food_measure_pilot_seed DEFAULT 1,
   reference_value DECIMAL(12, 6)   NULL,
   error_percent   DECIMAL(9, 2)    NULL,
   recorded_at     DATETIME2(0)     NOT NULL CONSTRAINT df_food_measure_recorded DEFAULT SYSUTCDATETIME(),
