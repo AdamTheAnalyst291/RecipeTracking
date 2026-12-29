@@ -278,6 +278,10 @@ function RecipeDetail({
               Logged. Used up:{" "}
               {cooked.used.length === 0 ? "nothing from the pantry" : cooked.used.map((u) => `${u.amount} ${u.unit} ${u.product}`).join(", ")}.
               {cooked.shortfalls.length > 0 && ` Ran short: ${cooked.shortfalls.map((s) => `${s.amount} ${s.unit} ${s.food}`).join(", ")}.`}
+              {cooked.uncounted.length > 0 &&
+                ` Left alone, no measure joins the units: ${cooked.uncounted.map((u) => `${u.amount} ${u.unit} ${u.product}`).join(", ")}. Add one in Pantry, under “To confirm”.`}
+              {cooked.estimated.length > 0 &&
+                ` Taken off by an estimate, not a measurement: ${cooked.estimated.map((u) => `${u.amount} ${u.unit} ${u.product}`).join(", ")}.`}
             </p>
           )}
           <div className="recipe-actions">

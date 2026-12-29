@@ -275,6 +275,32 @@ describe("I made this", () => {
     expect(status.textContent).toContain("100 g Flour");
   });
 
+  it("says when stock with no measure was left alone, and when an estimate was used", async () => {
+    const { api, user } = open();
+    api.cookResult = {
+      uncounted: [{ food: "Ground cumin", product: "Ground cumin", amount: 12, unit: "oz" }],
+      estimated: [{ food: "Onion", product: "Onion", amount: 150, unit: "g" }],
+    };
+    await user.click(await screen.findByRole("button", { name: "Lentil soup" }));
+
+    await user.click(await screen.findByRole("button", { name: "I made this" }));
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Left alone, no measure joins the units: 12 oz Ground cumin.");
+    expect(status.textContent).toContain("Taken off by an estimate, not a measurement: 150 g Onion.");
+  });
+
+  it("says nothing about measures when stock was all counted", async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole("button", { name: "Lentil soup" }));
+
+    await user.click(await screen.findByRole("button", { name: "I made this" }));
+
+    const text = (await screen.findByRole("status")).textContent;
+    expect(text).not.toContain("no measure");
+    expect(text).not.toContain("estimate");
+  });
+
   it("sends the servings the person typed", async () => {
     const { api, user } = open();
     await user.click(await screen.findByRole("button", { name: "Lentil soup" }));

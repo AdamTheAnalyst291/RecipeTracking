@@ -1,15 +1,21 @@
 import type { NewPantryProduct, PantryOptionsResponse, PantryProduct } from "@kitchen/shared";
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { addProduct, dollarsToCents, fetchPantryOptions, today } from "./pantry.js";
+import { useId, useState, type FormEvent } from "react";
+import { addProduct, dollarsToCents, today } from "./pantry.js";
+
+/** The foods and units, as the Pantry screen loads them once for the form and for every card's "Change unit". */
+export type PantryOptions = { state: "loading" } | { state: "error"; reason: string } | { state: "ready"; options: PantryOptionsResponse };
 
 interface Props {
   apiUrl: string;
   getToken: () => Promise<string>;
+  loaded: PantryOptions;
+  /** Loads the options again (after a failure). */
+  reload: () => void;
+  /** Replaces the options, so a food this form made is offered for the next product. */
+  setOptions: (options: PantryOptionsResponse) => void;
   onAdded: (product: PantryProduct) => void;
   onSignedOut: () => void;
 }
-
-type Loaded = { state: "loading" } | { state: "error"; reason: string } | { state: "ready"; options: PantryOptionsResponse };
 
 /** A number of 0 or more, or undefined for anything else (nothing typed included). */
 function amountOf(text: string): number | undefined {
@@ -20,8 +26,7 @@ function amountOf(text: string): number | undefined {
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The "Add product" form: an existing food or a new one, its unit and stock, and optionally a price. */
-export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props) {
-  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+export function AddProductForm({ apiUrl, getToken, loaded, reload, setOptions, onAdded, onSignedOut }: Props) {
   const [foodText, setFoodText] = useState("");
   const [name, setName] = useState("");
   const [unitId, setUnitId] = useState("");
@@ -35,44 +40,37 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
   const [added, setAdded] = useState<string>();
   const foodListId = useId();
 
-  const load = useCallback(async () => {
-    setLoaded({ state: "loading" });
-    const result = await fetchPantryOptions(apiUrl, getToken);
-    if (result.state === "signed-out") return onSignedOut();
-    setLoaded(result.state === "ok" ? { state: "ready", options: result.value } : { state: "error", reason: result.reason });
-  }, [apiUrl, getToken, onSignedOut]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   if (loaded.state !== "ready") {
     return loaded.state === "loading" ? (
       <p>Loading foods and units…</p>
     ) : (
       <p role="alert">
         Couldn't load foods and units ({loaded.reason}){" "}
-        <button type="button" onClick={() => void load()}>Try again</button>
+        <button type="button" onClick={reload}>Try again</button>
       </p>
     );
   }
 
   const { foods, units } = loaded.options;
   const food = foods.find((f) => sameName(f.name, foodText));
-  const unit = units.find((u) => u.id === unitId)?.abbreviation;
+  // The unit the recipes use for the food typed, offered while nothing is picked yet.
+  const recipeUnit = food?.recipeUnit ?? null;
+  const chosenId = unitId || recipeUnit?.unitId || "";
+  const chosen = units.find((u) => u.id === chosenId);
+  const unit = chosen?.abbreviation;
   const inUnit = unit ? ` (${unit})` : "";
 
   /** The request to send, or what is wrong with what was typed. */
   function read(): NewPantryProduct | string {
     if (!foodText.trim()) return "Type or pick a food.";
-    if (!unitId) return "Pick a unit.";
+    if (!chosenId) return "Pick a unit.";
     const stock = stockText.trim() === "" ? 0 : amountOf(stockText);
     if (stock === undefined) return "Type the stock like 2 or 1.5.";
 
     const product: NewPantryProduct = {
       ...(food ? { foodId: food.id } : { foodName: foodText.trim() }),
       ...(name.trim() ? { name: name.trim() } : {}),
-      unitId,
+      unitId: chosenId,
       stockQuantity: stock,
       staple,
     };
@@ -105,8 +103,8 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
     const product = result.value;
     // So a food this made is offered, and matched, for the next product.
     if (!foods.some((f) => f.id === product.foodId)) {
-      const made = { id: product.foodId, name: foodText.trim() };
-      setLoaded({ state: "ready", options: { units, foods: [...foods, made].sort((a, b) => a.name.localeCompare(b.name)) } });
+      const made = { id: product.foodId, name: foodText.trim(), recipeUnit: null };
+      setOptions({ units, foods: [...foods, made].sort((a, b) => a.name.localeCompare(b.name)) });
     }
     setFoodText("");
     setName("");
@@ -134,6 +132,17 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
           ))}
         </datalist>
         {foodText.trim() && !food && <p className="new-food">New food: “{foodText.trim()}” will be added.</p>}
+        {food && recipeUnit && (
+          <p className="recipe-unit">
+            Recipes use {food.name} in {recipeUnit.unit} ({recipeUnit.kind}).
+            {chosen && chosen.kind !== recipeUnit.kind && (
+              <>
+                {" "}
+                {chosen.abbreviation} is a different kind of unit. It is only counted against those recipes once the app has a measure for {food.name}; “To confirm” asks for it.
+              </>
+            )}
+          </p>
+        )}
 
         <label>
           Product name (optional)
@@ -141,7 +150,7 @@ export function AddProductForm({ apiUrl, getToken, onAdded, onSignedOut }: Props
         </label>
         <label>
           Unit
-          <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+          <select value={chosenId} onChange={(e) => setUnitId(e.target.value)}>
             <option value="">Pick a unit</option>
             {units.map((u) => (
               <option key={u.id} value={u.id}>

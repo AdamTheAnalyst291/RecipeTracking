@@ -1,7 +1,8 @@
-import type { PantryProduct, PantryProductChange } from "@kitchen/shared";
+import type { PantryOptionsResponse, PantryProduct, PantryProductChange } from "@kitchen/shared";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AddProductForm } from "./AddProductForm.js";
-import { dollarsToCents, fetchPantry, formatPrice, formatQuantity, today, updateProduct } from "./pantry.js";
+import { AddProductForm, type PantryOptions } from "./AddProductForm.js";
+import { MeasuresInbox } from "./MeasuresInbox.js";
+import { dollarsToCents, fetchPantry, fetchPantryOptions, formatPrice, formatQuantity, today, updateProduct } from "./pantry.js";
 
 interface Props {
   apiUrl: string;
@@ -14,6 +15,9 @@ type Loaded = { state: "loading" } | { state: "error"; reason: string } | { stat
 
 export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  // The foods and units, fetched once for the Add product form and for every card's "Change unit".
+  const [options, setOptions] = useState<PantryOptions>({ state: "loading" });
+  const units = options.state === "ready" ? options.options.units : [];
 
   const load = useCallback(async () => {
     const result = await fetchPantry(apiUrl, getToken);
@@ -26,6 +30,19 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadOptions = useCallback(async () => {
+    setOptions({ state: "loading" });
+    const result = await fetchPantryOptions(apiUrl, getToken);
+    if (result.state === "signed-out") return onSignedOut();
+    setOptions(result.state === "ok" ? { state: "ready", options: result.value } : { state: "error", reason: result.reason });
+  }, [apiUrl, getToken, onSignedOut]);
+
+  // Once the products are in, so the two requests don't race for the sign-in.
+  const productsReady = loaded.state === "ready";
+  useEffect(() => {
+    if (productsReady) void loadOptions();
+  }, [productsReady, loadOptions]);
 
   const replace = (product: PantryProduct) =>
     setLoaded((current) =>
@@ -56,7 +73,19 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
       {loaded.state === "ready" && (
         <details>
           <summary>Add product</summary>
-          <AddProductForm apiUrl={apiUrl} getToken={getToken} onAdded={insert} onSignedOut={onSignedOut} />
+          <AddProductForm
+            apiUrl={apiUrl}
+            getToken={getToken}
+            loaded={options}
+            reload={() => void loadOptions()}
+            setOptions={(next) => setOptions({ state: "ready", options: next })}
+            onAdded={insert} onSignedOut={onSignedOut} />
+        </details>
+      )}
+      {options.state === "ready" && (
+        <details>
+          <summary>To confirm</summary>
+          <MeasuresInbox apiUrl={apiUrl} getToken={getToken} units={units} onSignedOut={onSignedOut} />
         </details>
       )}
       {loaded.state === "ready" && (
@@ -65,6 +94,7 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
             <li key={product.id}>
               <ProductCard
                 product={product}
+                units={units}
                 change={(change) => updateProduct(apiUrl, getToken, product.id, change)}
                 onChanged={replace}
                 onSignedOut={onSignedOut}
@@ -79,22 +109,27 @@ export function PantryScreen({ apiUrl, getToken, onSignedOut }: Props) {
 
 interface CardProps {
   product: PantryProduct;
+  units: PantryOptionsResponse["units"];
   change: (change: PantryProductChange) => ReturnType<typeof updateProduct>;
   onChanged: (product: PantryProduct) => void;
   onSignedOut: () => void;
 }
 
-function ProductCard({ product, change, onChanged, onSignedOut }: CardProps) {
+function ProductCard({ product, units, change, onChanged, onSignedOut }: CardProps) {
   const [amount, setAmount] = useState("");
   const [priceText, setPriceText] = useState("");
   const [sizeText, setSizeText] = useState("");
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [newUnitId, setNewUnitId] = useState("");
+  const [newStock, setNewStock] = useState("");
+  const [changed, setChanged] = useState<string>();
 
   async function apply(next: PantryProductChange, done?: () => void) {
     setBusy(true);
     setProblem(undefined);
+    setChanged(undefined);
     const result = await change(next);
     setBusy(false);
     if (result.state === "signed-out") return onSignedOut();
@@ -119,6 +154,20 @@ function ProductCard({ product, change, onChanged, onSignedOut }: CardProps) {
     void apply({ price: { priceCents: cents, packageQuantity: size, date } }, () => {
       setPriceText("");
       setSizeText("");
+    });
+  }
+
+  function changeUnit(event: FormEvent) {
+    event.preventDefault();
+    const next = units.find((u) => u.id === newUnitId);
+    if (!next) return setProblem("Pick the new unit.");
+    const stock = newStock.trim() === "" ? Number.NaN : Number(newStock);
+    if (!Number.isFinite(stock) || stock < 0) return setProblem("Type how much is in stock in the new unit, like 30 (0 if none).");
+    const hadPrice = product.priceCents !== null;
+    void apply({ unit: { unitId: next.id, stockQuantity: stock } }, () => {
+      setNewUnitId("");
+      setNewStock("");
+      setChanged(`Now counted in ${next.abbreviation}.${hadPrice ? ` The price was cleared: it was for a package in ${product.unit}.` : ""}`);
     });
   }
 
@@ -182,6 +231,34 @@ function ProductCard({ product, change, onChanged, onSignedOut }: CardProps) {
         </form>
       </details>
 
+      {units.length > 0 && (
+        <details>
+          <summary>Change unit</summary>
+          <form onSubmit={changeUnit} className="unit-form">
+            <p>Nothing is converted: say how much is in stock in the new unit. The price is cleared, because it was for a package in {product.unit}.</p>
+            <label>
+              New unit
+              <select value={newUnitId} onChange={(e) => setNewUnitId(e.target.value)}>
+                <option value="">Pick a unit</option>
+                {units
+                  .filter((u) => u.id !== product.unitId)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.abbreviation})
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Stock in the new unit
+              <input type="number" inputMode="decimal" min="0" step="any" value={newStock} onChange={(e) => setNewStock(e.target.value)} />
+            </label>
+            <button type="submit" disabled={busy}>Change unit</button>
+          </form>
+        </details>
+      )}
+
+      {changed && <p role="status">{changed}</p>}
       {problem && <p role="alert">{problem}</p>}
     </article>
   );

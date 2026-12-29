@@ -36,8 +36,10 @@ export interface PantryResponse {
 
 /** Response body of `GET /api/pantry/options`: what the add-product form chooses from. */
 export interface PantryOptionsResponse {
-  foods: { id: string; name: string }[];
-  units: { id: string; name: string; abbreviation: string }[];
+  /** `recipeUnit`: the unit the household's recipes use most for this food, or null when no recipe has it with a unit. */
+  foods: { id: string; name: string; recipeUnit: { unitId: string; unit: string; kind: string } | null }[];
+  /** `kind`: `mass`, `volume`, `count` and so on. Stock only offsets a recipe line of the same kind. */
+  units: { id: string; name: string; abbreviation: string; kind: string }[];
 }
 
 /** A price as seen on a date: whole cents for a package of this size, in the product's unit. */
@@ -67,6 +69,12 @@ export interface PantryProductChange {
   stock?: { set: number } | { delta: number };
   staple?: boolean;
   price?: PantryPrice;
+  /**
+   * Counts the product in another unit, with the stock counted again in it (nothing is
+   * converted across kinds). The price is for a package in the old unit, so it is cleared.
+   * Not sent together with `stock`, `price` or `staple`.
+   */
+  unit?: { unitId: string; stockQuantity: number };
 }
 
 /** Error body of the pantry routes. */

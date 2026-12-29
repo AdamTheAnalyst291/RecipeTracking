@@ -21,8 +21,8 @@ const flour: Product = {
 };
 
 const options = {
-  foods: [{ id: flour.foodId, name: "Flour" }],
-  units: [{ id: flour.unitId, name: "gram", abbreviation: "g" }],
+  foods: [{ id: flour.foodId, name: "Flour", recipeUnit: { unitId: flour.unitId, unit: "g", kind: "mass" } }],
+  units: [{ id: flour.unitId, name: "gram", abbreviation: "g", kind: "mass" }],
 };
 
 function fakePantry(overrides: Partial<Record<keyof Pantry, unknown>> = {}) {
@@ -33,6 +33,7 @@ function fakePantry(overrides: Partial<Record<keyof Pantry, unknown>> = {}) {
     adjustStock: vi.fn(async () => ({ ...flour, stockQuantity: 450 })),
     setStaple: vi.fn(async () => ({ ...flour, staple: false })),
     setPrice: vi.fn(async () => ({ ...flour, priceCents: 249 })),
+    setUnit: vi.fn(async () => ({ ...flour, unit: "tsp", stockQuantity: 12 })),
     needsBuying: vi.fn(async () => []),
     snapshotAll: vi.fn(async () => 3),
     ...overrides,
@@ -274,5 +275,48 @@ describe("the daily snapshot", () => {
     const { pantry } = fakePantry({ snapshotAll: vi.fn(async () => { throw new Error("db down"); }) });
 
     await expect(runPantrySnapshot(pantry as unknown as Pantry, new Date("2026-11-22T00:05:00Z"), ctx())).rejects.toThrow("db down");
+  });
+});
+
+describe("PATCH /api/pantry/products/{id} with a unit", () => {
+  const unitId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+  it("counts the product in the new unit, with the stock counted again", async () => {
+    const { pantry, handlers } = fakePantry();
+
+    const response = await handlers.update(req("PATCH", { unit: { unitId, stockQuantity: 12 } }, flour.id), ctx(), user);
+
+    expect(response.status).toBe(200);
+    expect(response.jsonBody).toMatchObject({ unit: "tsp", stockQuantity: 12 });
+    expect(pantry.setUnit).toHaveBeenCalledWith(HOUSEHOLD, flour.id, unitId, 12);
+    expect(pantry.adjustStock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a unit that is not an object", { unit: "tsp" }],
+    ["a unit with no stock", { unit: { unitId } }],
+    ["a unit that is not an ID", { unit: { unitId: "tsp", stockQuantity: 1 } }],
+    ["a stock that is not a number", { unit: { unitId, stockQuantity: "12" } }],
+    ["a negative stock", { unit: { unitId, stockQuantity: -1 } }],
+    ["a unit together with a stock change", { unit: { unitId, stockQuantity: 1 }, stock: { delta: 1 } }],
+    ["a unit together with the staple flag", { unit: { unitId, stockQuantity: 1 }, staple: false }],
+    ["a unit together with a price", { unit: { unitId, stockQuantity: 1 }, price: { priceCents: 1, packageQuantity: 1, date: "2026-11-20" } }],
+  ])("answers 400 to %s, changing nothing", async (_name, body) => {
+    const { pantry, handlers } = fakePantry();
+
+    const response = await handlers.update(req("PATCH", body, flour.id), ctx(), user);
+
+    expect(response.status).toBe(400);
+    expect(pantry.setUnit).not.toHaveBeenCalled();
+    expect(pantry.adjustStock).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a unit that doesn't exist", async () => {
+    const { handlers } = fakePantry({ setUnit: vi.fn(async () => { throw new PantryError("not-found", "No such unit."); }) });
+
+    const response = await handlers.update(req("PATCH", { unit: { unitId, stockQuantity: 1 } }, flour.id), ctx(), user);
+
+    expect(response.status).toBe(404);
+    expect(response.jsonBody).toEqual({ error: "No such unit." });
   });
 });

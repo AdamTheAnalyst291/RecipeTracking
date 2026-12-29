@@ -196,7 +196,58 @@ describe.skipIf(!testServer)("pantry", () => {
         [apples, "Apples"],
         [rice, "Rice"],
       ]);
-      expect(options.units).toContainEqual({ id: gram, name: "gram", abbreviation: "g" });
+      expect(options.units).toContainEqual({ id: gram, name: "gram", abbreviation: "g", kind: "mass" });
+    });
+
+    it("gives each food the unit its recipes use most, with the unit's kind, or null when none does", async () => {
+      const household = await newHousehold();
+      const cumin = await newFood(household, "Ground cumin");
+      const rice = await newFood(household, "Rice");
+      const salt = await newFood(household, "Salt");
+      const unit = async (abbr: string) =>
+        (await pool.request().input("a", abbr).query("SELECT id FROM unit WHERE abbreviation = @a")).recordset[0].id as string;
+      const tsp = await unit("tsp");
+      const tbsp = await unit("tbsp");
+      for (const [n, food, u] of [[1, cumin, tsp], [2, cumin, tsp], [3, cumin, tbsp], [4, salt, null]] as const) {
+        const recipe = await pool.request().input("h", household).input("n", `Recipe ${n}`).query("INSERT recipe (household_id, name) OUTPUT inserted.id VALUES (@h, @n)");
+        await pool
+          .request()
+          .input("r", recipe.recordset[0].id)
+          .input("h", household)
+          .input("f", food)
+          .input("q", u === null ? null : 1)
+          .input("u", u)
+          .query("INSERT recipe_ingredient (recipe_id, household_id, position, food_id, quantity, unit_id) VALUES (@r, @h, 1, @f, @q, @u)");
+      }
+
+      const { foods } = await pantry.formOptions(household);
+
+      expect(foods.find((f) => f.id === cumin)?.recipeUnit).toEqual({ unitId: tsp, unit: "tsp", kind: "volume" });
+      expect(foods.find((f) => f.id === rice)?.recipeUnit).toBeNull();
+      expect(foods.find((f) => f.id === salt)?.recipeUnit).toBeNull();
+    });
+  });
+
+  describe("changing a product's unit", () => {
+    it("counts the stock again in the new unit and clears the price, which was for the old one", async () => {
+      const { household, product } = await withFlour({ stockQuantity: 12 });
+      await pantry.setPrice(household, product.id, { priceCents: 249, packageQuantity: 500, date: "2026-11-01" });
+
+      const updated = await pantry.setUnit(household, product.id, each, 3);
+
+      expect(updated).toMatchObject({ unit: "ea", unitId: each, stockQuantity: 3, priceCents: null, packageQuantity: null, priceDate: null });
+      expect((await pantry.listProducts(household))[0]).toEqual(updated);
+    });
+
+    it("keeps the staple flag and name, and refuses a negative stock, an unknown unit, an unknown product and another household's", async () => {
+      const { household, product } = await withFlour({ staple: true });
+
+      expect(await pantry.setUnit(household, product.id, each, 0)).toMatchObject({ staple: true, name: product.name, stockQuantity: 0 });
+      expect(await rejection(pantry.setUnit(household, product.id, gram, -1))).toMatchObject({ code: "invalid" });
+      expect(await rejection(pantry.setUnit(household, product.id, "00000000-0000-4000-8000-000000000000", 1))).toMatchObject({ code: "not-found" });
+      expect(await rejection(pantry.setUnit(household, "00000000-0000-4000-8000-000000000000", gram, 1))).toMatchObject({ code: "not-found" });
+      expect(await rejection(pantry.setUnit(await newHousehold(), product.id, gram, 1))).toMatchObject({ code: "not-found" });
+      expect((await pantry.listProducts(household))[0]).toMatchObject({ unit: "ea" });
     });
   });
 
