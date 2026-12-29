@@ -101,6 +101,8 @@ export function readUsdaMeasures(foods: CsvRows, portions: CsvRows, units: CsvRo
   need(foods, "food.csv", ["fdc_id", "description"]);
   need(portions, "food_portion.csv", ["fdc_id", "amount", "gram_weight"]);
   need(units, "measure_unit.csv", ["id", "name"]);
+  // A cutoff on a column that isn't there would drop nothing and say nothing.
+  if (options.minDataPoints !== undefined) need(portions, "food_portion.csv", ["data_points"]);
 
   const unitName = new Map(units.map((u) => [u.id as string, (u.name ?? "").trim()]));
   const nameOf = new Map(foods.map((f) => [f.fdc_id as string, (f.description ?? "").trim()]));

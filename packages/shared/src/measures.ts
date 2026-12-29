@@ -29,14 +29,15 @@ export interface MeasureInboxResponse {
 
 /**
  * `PUT /api/measures/foods/{id}`: a weight the household measured. A `density` is "amount of
- * unit weighs grams" (a volume unit); an `each` is "one each weighs grams" and is always an estimate.
+ * unit weighs grams" (a volume unit); an `each` is "one each weighs grams". A density counts as a
+ * weighing and an each as an estimate unless `estimate` says otherwise.
  */
 export interface MeasureRequest {
   kind: "density" | "each";
   amount?: number;
   unitId?: string;
   grams: number;
-  /** A guess, not a weighing. Shown with a warning everywhere it is used. */
+  /** True for a guess, false for a weighing; shown with a warning everywhere an estimate is used. */
   estimate?: boolean;
 }
 

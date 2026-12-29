@@ -230,6 +230,30 @@ describe.skipIf(!testServer)("measures across unit kinds", () => {
     expect((await store.inbox(h)).find((i) => i.type === "estimate-check")).toMatchObject({ food: "Onion", kind: "each", source: "reference" });
   });
 
+  it("lets one weighing replace an estimate, and the estimate stops being reported", async () => {
+    const h = await newHousehold();
+    const onion = await newFood(h, "Onion");
+    const ref = await referenceFood("Onions, raw", [{ description: "medium", gramsPerEach: 110 }]);
+    await store.linkReference(h, onion, ref.id);
+    await planned(h, onion, 2, null);
+    await pantry.addProduct(h, { foodId: onion, unitId: unit.g!, stockQuantity: 150, staple: true });
+    expect((await list(h)).items[0]?.estimated).not.toBeNull();
+
+    const result = await store.setMeasure(h, onion, { kind: "each", grams: 95, estimate: false });
+
+    expect(result.estimate).toBe(false);
+    const after = await list(h);
+    expect(after.items[0]?.estimated).toBeNull();
+    expect(after.items[0]?.quantity).toBeCloseTo(2 - 150 / 95, 3);
+    expect((await store.inbox(h)).filter((i) => i.type === "estimate-check")).toEqual([]);
+  });
+
+  it("keeps an each typed without saying it was weighed as an estimate", async () => {
+    const h = await newHousehold();
+    const onion = await newFood(h, "Onion");
+    expect((await store.setMeasure(h, onion, { kind: "each", grams: 100 })).estimate).toBe(true);
+  });
+
   it("reports stock it can't count in 'I made this', then takes it off once a measure exists", async () => {
     const h = await newHousehold();
     const cumin = await newFood(h, "Ground cumin");
@@ -245,6 +269,16 @@ describe.skipIf(!testServer)("measures across unit kinds", () => {
     expect(second.uncounted).toEqual([]);
     expect(second.used).toEqual([{ product: "Ground cumin", amount: expect.closeTo(4, 2), unit: "g" }]);
     expect((await pantry.listProducts(h)).find((p) => p.id === product.id)?.stockQuantity).toBeCloseTo(6, 2);
+  });
+
+  it("has an inbox item for every food whose stock 'I made this' left alone, staple or not", async () => {
+    const h = await newHousehold();
+    const cumin = await newFood(h, "Ground cumin");
+    const recipe = await planned(h, cumin, 2, "tsp");
+    await pantry.addProduct(h, { foodId: cumin, unitId: unit.g!, stockQuantity: 10 }); // not a staple
+    const cooked = await cooking.cook(h, recipe);
+    expect(cooked.uncounted.map((u) => u.food)).toEqual(["Ground cumin"]);
+    expect((await store.inbox(h)).map((i) => i.food)).toContain("Ground cumin");
   });
 
   it("refuses measures it can't use", async () => {

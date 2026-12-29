@@ -70,3 +70,11 @@ describe("readUsdaMeasures", () => {
     expect(() => readUsdaMeasures(foods, parseCsv("fdc_id,amount\n1,1\n"), units)).toThrow(/food_portion\.csv has no column gram_weight \(it has: fdc_id, amount\)/);
   });
 });
+
+describe("a cutoff on a file with no data_points column", () => {
+  it("fails instead of quietly dropping nothing", () => {
+    const noCounts = parseCsv("fdc_id,amount,measure_unit_id,gram_weight\n1,1,1002,2.1\n");
+    expect(() => readUsdaMeasures(foods, noCounts, units, { minDataPoints: 3 })).toThrow(/no column data_points/);
+    expect(() => readUsdaMeasures(foods, noCounts, units)).not.toThrow();
+  });
+});

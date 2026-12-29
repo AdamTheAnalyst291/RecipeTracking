@@ -161,7 +161,7 @@ function ItemRow({ item, busy, onToggle, onRemove }: { item: ShoppingItem; busy:
       </label>
       {item.uncounted && (
         <p className="shopping-uncounted">
-          {Math.round(item.uncounted.quantity * 100) / 100} {item.uncounted.unit} in stock can't be counted{item.unit ? ` against ${item.unit}` : ""}: no measure for this food yet. Add one in Pantry, under “To confirm”.
+          {Math.round(item.uncounted.quantity * 100) / 100} {item.uncounted.unit} in stock can't be counted{item.unit ? ` against ${item.unit}` : ""}: no measure for this food yet. Add one in Pantry, under “To confirm”, or change the product's unit on its Pantry card.
         </p>
       )}
       {item.estimated && (

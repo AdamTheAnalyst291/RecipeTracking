@@ -42,7 +42,7 @@ export interface TypedMeasureInput {
   amount?: number;
   unitId?: string;
   grams: number;
-  /** A guess, not a weighing. Always shown with a warning. */
+  /** True for a guess, false for a weighing. Left out: a density is a weighing and an each is an estimate. */
   estimate?: boolean;
 }
 
@@ -214,7 +214,8 @@ export function createFoodMeasures(pool: mssql.ConnectionPool): FoodMeasuresStor
         typedText = `1 each = ${input.grams} g`;
       }
       if (!(value > 0)) throw new FoodMeasureError("invalid", "That weight is too small to record.");
-      const estimate = input.estimate === true || input.kind === "each";
+      // A weight typed for "one each" is an estimate unless the person says they weighed one.
+      const estimate = input.estimate ?? input.kind === "each";
 
       const tx = new mssql.Transaction(pool);
       await tx.begin();
@@ -306,7 +307,7 @@ export function createFoodMeasures(pool: mssql.ConnectionPool): FoodMeasuresStor
                   MAX(pu.abbreviation) AS stock_unit, MAX(pu.kind) AS stock_kind,
                   MAX(ru.abbreviation) AS recipe_unit, MAX(CASE WHEN i.unit_id IS NULL THEN 'count' ELSE ru.kind END) AS recipe_kind
            FROM food f
-           JOIN product p ON p.food_id = f.id AND p.household_id = f.household_id AND p.is_staple = 1 AND p.stock_quantity > 0
+           JOIN product p ON p.food_id = f.id AND p.household_id = f.household_id AND p.stock_quantity > 0
            JOIN unit pu ON pu.id = p.unit_id
            JOIN recipe_ingredient i ON i.food_id = f.id
            LEFT JOIN unit ru ON ru.id = i.unit_id
