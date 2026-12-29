@@ -47,7 +47,12 @@ Single-context: `GLOSSARY.md` at the root (created lazily); ADRs only in the Not
 
 ## Working with agents
 
-A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/issue-tracker.md`. The card brief template lives in `docs/agents/` (file name added after card T7 merges). A card is startable when every card on its `Needs:` line has its PR merged (ADR-29).
+A ticket is a Trello card labelled `Claude can do`, shaped as in `docs/agents/issue-tracker.md`. The card brief template is `docs/agents/card-brief-template.md`. A card is startable when every card on its `Needs:` line has its PR merged (ADR-29). Logs, the timer watchdog, the SQL firewall script and `configure-github.sh` are described in `infra/README.md`; read it before changing or checking Azure.
+
+### Talking to Adam
+
+- **Exact names.** In steps for Adam, write every button, tab, field, vault, secret, link and message in full, exactly as it appears on screen or in the repo. Read the label from `apps/web/src` or `infra/` first. When a value can't be known (a generated suffix, a secret), say so and say how he can recognise it.
+- **Ask for a ticket.** The moment Adam spots a problem, bug or confusing step, ask "Make a ticket for this?" before carrying on. On yes, draft the card in the repo's card format in the shared notes folder and tell the parent.
 
 ### Roles
 
@@ -123,6 +128,7 @@ Adam's own steps get sessions too, so they move alongside the building.
   - give him Azure commands to run himself
   - ask for the exact error when a step fails
   - end each turn saying what passed, failed or isn't done yet
+  - follow "Talking to Adam"
 - The parent records what passed, as in "Closing out cards" step 5, then archives the session and starts the next.
 - A step that has to wait (tomorrow's sync, a day after sign-in) gets its session at the first close-out after it can be done.
 
@@ -130,7 +136,7 @@ Adam's own steps get sessions too, so they move alongside the building.
 
 - Agents work on GitHub as the agent account, a machine user with Write access to this repo only. It can push branches, open PRs, turn on auto-merge and start workflows. It can't change settings, merge Adam's files without his approval, or approve a Prod deployment.
 - Agents never sign in as Adam, never ask for his tokens or passwords, and never run `gh auth login`, `gh auth switch` or `az login` themselves.
-- Azure CLI is signed out in agent sessions. When the parent needs an Azure check or change, it gives Adam the exact command and he runs it, then signs out again.
+- Azure CLI is signed out in agent sessions. When the parent needs an Azure check or change, it gives Adam the exact command and he runs it, then signs out again. Cloud Shell works when the laptop's connection drops. Adam runs `configure-github.sh` himself, signed in as himself, because the agent account can't change environment variables.
 - Any Prod deployment waiting for approval that Adam didn't ask for is an incident: the parent tells Adam and doesn't explain it away.
 
 ### After a merge
