@@ -96,7 +96,7 @@ function parseChange(body: Record<string, unknown>): PantryProductChange {
     const stockQuantity = optional<number>(unit, "stockQuantity", "number");
     if (stockQuantity === undefined) throw new BadRequest("unit.stockQuantity is required: say how much is there in the new unit.");
     // One change at a time, so there is no question which applies first: the unit change sets its own stock and clears the price.
-    if (change.stock || change.price) throw new BadRequest("Change the unit on its own, apart from stock and price.");
+    if (change.stock || change.price || change.staple !== undefined) throw new BadRequest("Change the unit on its own, apart from stock, price and staple.");
     change.unit = { unitId, stockQuantity };
   }
   if (Object.keys(change).length === 0) throw new BadRequest("Send at least one of stock, staple, price or unit.");

@@ -72,7 +72,7 @@ export interface PantryProductChange {
   /**
    * Counts the product in another unit, with the stock counted again in it (nothing is
    * converted across kinds). The price is for a package in the old unit, so it is cleared.
-   * Not sent together with `stock` or `price`.
+   * Not sent together with `stock`, `price` or `staple`.
    */
   unit?: { unitId: string; stockQuantity: number };
 }

@@ -299,6 +299,7 @@ describe("PATCH /api/pantry/products/{id} with a unit", () => {
     ["a stock that is not a number", { unit: { unitId, stockQuantity: "12" } }],
     ["a negative stock", { unit: { unitId, stockQuantity: -1 } }],
     ["a unit together with a stock change", { unit: { unitId, stockQuantity: 1 }, stock: { delta: 1 } }],
+    ["a unit together with the staple flag", { unit: { unitId, stockQuantity: 1 }, staple: false }],
     ["a unit together with a price", { unit: { unitId, stockQuantity: 1 }, price: { priceCents: 1, packageQuantity: 1, date: "2026-11-20" } }],
   ])("answers 400 to %s, changing nothing", async (_name, body) => {
     const { pantry, handlers } = fakePantry();
@@ -317,14 +318,5 @@ describe("PATCH /api/pantry/products/{id} with a unit", () => {
 
     expect(response.status).toBe(404);
     expect(response.jsonBody).toEqual({ error: "No such unit." });
-  });
-
-  it("may come with the staple flag", async () => {
-    const { pantry, handlers } = fakePantry();
-
-    await handlers.update(req("PATCH", { unit: { unitId, stockQuantity: 2 }, staple: false }, flour.id), ctx(), user);
-
-    expect(pantry.setUnit).toHaveBeenCalled();
-    expect(pantry.setStaple).toHaveBeenCalledWith(HOUSEHOLD, flour.id, false);
   });
 });
