@@ -71,13 +71,20 @@ WHERE NOT EXISTS (SELECT 1 FROM reference_measure e WHERE e.reference_food_id = 
 ORDER BY m.rid, m.ord;
 `;
 
+/** Cuts text to what the column holds, and says so, because the cut text is what a re-run compares. */
+function truncated(text: string, max: number): string {
+  if (text.length <= max) return text;
+  console.warn(`Description longer than ${max} characters, cut to fit: ${text.slice(0, 60)}...`);
+  return text.slice(0, max);
+}
+
 const toJson = (foods: ReferenceFoodOut[]): string =>
   JSON.stringify(
     foods.map((food) => ({
       i: food.sourceFoodId,
       n: food.name.slice(0, 300),
       m: food.measures.map((m) => ({
-        d: m.description.slice(0, 200),
+        d: truncated(m.description, 200),
         // As strings, rounded the way the table stores them, so a tiny number never turns up in exponent form.
         ml: m.gramsPerMl === null ? null : (Math.round(m.gramsPerMl * 1e6) / 1e6).toFixed(6),
         ea: m.gramsPerEach === null ? null : (Math.round(m.gramsPerEach * 1e4) / 1e4).toFixed(4),
@@ -114,7 +121,7 @@ export async function importUsdaMeasures(
       options.onProgress?.(Math.min(from + batchSize, unique.length), unique.length);
     }
     await tx.commit();
-    return { foods: foods.length, measures: foods.reduce((n, f) => n + f.measures.length, 0) };
+    return { foods: unique.length, measures: unique.reduce((n, f) => n + f.measures.length, 0) };
   } catch (error) {
     await tx.rollback().catch(() => undefined);
     throw error;

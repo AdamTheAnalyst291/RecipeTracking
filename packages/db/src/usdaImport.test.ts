@@ -71,7 +71,7 @@ async function importOneByOne(pool: sql.ConnectionPool, source: string, foods: F
       }
     }
     await tx.commit();
-    
+
   } catch (error) {
     await tx.rollback().catch(() => undefined);
     throw error;
@@ -219,6 +219,11 @@ describe.skipIf(!testServer)("the batched USDA import against the one-by-one imp
     // The household's old 1 tbsp row survives next to the new value.
     expect(after.filter((r) => r.source_food_id === 1 && r.description === "1 tbsp")).toHaveLength(2);
     expect(after.filter((r) => r.source_food_id === 4)).toHaveLength(1);
+    // The household still points at its old 1 tbsp row (0.52 g per ml), not the new 0.6 one.
+    for (const pool of [batched, reference]) {
+      const chosen = (await pool.request().query("SELECT m.grams_per_ml FROM food_reference_link l JOIN reference_measure m ON m.id = l.chosen_density_id")).recordset;
+      expect(chosen.map((r) => Number(r.grams_per_ml))).toEqual([0.52]);
+    }
   });
 
   it("changes nothing when the same load runs again", async () => {
@@ -246,9 +251,23 @@ describe.skipIf(!testServer)("the batched USDA import against the one-by-one imp
       { sourceFoodId: 22, name: "Bad food", measures: [vol("1 cup", 0)] },
       { sourceFoodId: 1, name: "Renamed by a load that fails", measures: [vol("1 cup", 0.5, 99)] },
     ];
-    await expect(importUsdaMeasures(batched, "usda-sr-legacy", foods, { batchSize: 2 })).rejects.toThrow();
+    await expect(importUsdaMeasures(batched, "usda-sr-legacy", foods, { batchSize: 2 })).rejects.toThrow(/ck_reference_measure_ml/);
     expect(await withIds(batched)).toEqual(before);
     expect(await rows(batched)).toEqual(beforeRows);
+  });
+
+  it("counts a food listed twice once, as the last listing says", async () => {
+    const seen: [number, number][] = [];
+    const foods = [
+      { sourceFoodId: 40, name: "Old name", measures: [vol("1 cup", 0.5), each("1 pat", 5)] },
+      { sourceFoodId: 41, name: "Other", measures: [vol("1 cup", 0.6)] },
+      { sourceFoodId: 40, name: "New name", measures: [vol("1 cup", 0.7)] },
+    ];
+    const result = await importUsdaMeasures(batched, "usda-sr-legacy", foods, { onProgress: (loaded, total) => seen.push([loaded, total]) });
+    expect(result).toEqual({ foods: 2, measures: 2 });
+    expect(seen).toEqual([[2, 2]]);
+    const written = (await batched.request().query("SELECT f.name, m.grams_per_ml FROM reference_food f JOIN reference_measure m ON m.reference_food_id = f.id WHERE f.source_food_id = 40")).recordset;
+    expect(written.map((r) => [r.name, Number(r.grams_per_ml)])).toEqual([["New name", 0.7]]);
   });
 
   it("reports progress after each batch", async () => {
