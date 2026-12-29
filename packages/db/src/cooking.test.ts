@@ -133,6 +133,22 @@ describe.skipIf(!testServer)("cooking a recipe", () => {
     expect(await events(h)).toHaveLength(1);
   });
 
+  it("says when stock in another kind of unit was left alone, and not when the line was covered", async () => {
+    const h = await newHousehold();
+    const { recipeId, foods } = await newRecipe(h, 1, [
+      { food: "Ground cumin", quantity: 2, unit: "tsp" },
+      { food: "Ground coriander", quantity: 2, unit: "tsp" },
+    ]);
+    const cumin = await pantry.addProduct(h, { foodId: foods["Ground cumin"]!, unitId: unit.oz!, stockQuantity: 12, staple: true });
+    await pantry.addProduct(h, { foodId: foods["Ground coriander"]!, unitId: unit.oz!, name: "Coriander, oz", stockQuantity: 5 });
+    await pantry.addProduct(h, { foodId: foods["Ground coriander"]!, unitId: unit.tsp!, name: "Coriander, tsp", stockQuantity: 10 });
+
+    const result = await cooking.cook(h, recipeId);
+
+    expect(await stockOf(h, cumin.id)).toBe(12);
+    expect(result.uncounted).toEqual([{ food: "Ground cumin", product: "Ground cumin", amount: 12, unit: "oz" }]);
+  });
+
   it("leaves a product counted in each, or in heads, alone when the recipe asks for cloves", async () => {
     const h = await newHousehold();
     const { recipeId, foods } = await newRecipe(h, 1, [{ food: "Garlic", quantity: 3, unit: "clove" }]);

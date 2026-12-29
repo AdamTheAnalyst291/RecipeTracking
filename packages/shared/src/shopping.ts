@@ -10,6 +10,11 @@ export interface ShoppingItem {
   /** `plan`: worked out from the meal plan. `manual`: added by hand. */
   source: "plan" | "manual";
   checked: boolean;
+  /**
+   * Pantry stock of this food that was left out of the sum because it is counted in a different
+   * kind of unit than this line; null when there is none. Set only on lines from the plan.
+   */
+  uncounted: { quantity: number; unit: string; unitId: string } | null;
 }
 
 /** A list built for the days `start` to `end` inclusive (`YYYY-MM-DD`). `createdAt` is ISO 8601, UTC. */

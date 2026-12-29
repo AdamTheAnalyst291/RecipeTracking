@@ -8,9 +8,9 @@ export const sampleList = (): ShoppingList => ({
   end: "2026-11-29",
   createdAt: "2026-11-23T08:00:00.000Z",
   items: [
-    { id: "i1", foodId: "f1", name: "Flour", quantity: 200, unit: "g", unitId: "u-g", source: "plan", checked: false },
-    { id: "i2", foodId: "f2", name: "Lentils", quantity: 1.5, unit: "kg", unitId: "u-kg", source: "plan", checked: false },
-    { id: "i3", foodId: null, name: "Foil", quantity: null, unit: null, unitId: null, source: "manual", checked: false },
+    { id: "i1", foodId: "f1", name: "Flour", quantity: 200, unit: "g", unitId: "u-g", source: "plan", checked: false, uncounted: null },
+    { id: "i2", foodId: "f2", name: "Lentils", quantity: 1.5, unit: "kg", unitId: "u-kg", source: "plan", checked: false, uncounted: null },
+    { id: "i3", foodId: null, name: "Foil", quantity: null, unit: null, unitId: null, source: "manual", checked: false, uncounted: null },
   ],
 });
 
@@ -47,6 +47,7 @@ export function inMemoryShoppingApi(initial: ShoppingList | null = sampleList())
         unitId: input.unitId ?? null,
         source: "manual",
         checked: false,
+        uncounted: null,
       };
       api.list?.items.push(item);
       return { ...item };

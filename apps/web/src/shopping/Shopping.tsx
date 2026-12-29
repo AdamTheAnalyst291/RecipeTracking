@@ -159,6 +159,11 @@ function ItemRow({ item, busy, onToggle, onRemove }: { item: ShoppingItem; busy:
         <span className="shopping-name">{item.name}</span>
         {amount && <span className="shopping-amount">{amount}</span>}
       </label>
+      {item.uncounted && (
+        <p className="shopping-uncounted">
+          {Math.round(item.uncounted.quantity * 100) / 100} {item.uncounted.unit} in stock can't be counted: different unit
+        </p>
+      )}
       {item.source === "manual" && (
         <button type="button" aria-label={`Remove ${item.name}`} disabled={busy} onClick={onRemove}>
           Remove

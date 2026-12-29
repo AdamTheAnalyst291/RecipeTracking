@@ -275,6 +275,26 @@ describe("I made this", () => {
     expect(status.textContent).toContain("100 g Flour");
   });
 
+  it("says when stock in a different kind of unit was left alone", async () => {
+    const { api, user } = open();
+    api.cookResult = { uncounted: [{ food: "Ground cumin", product: "Ground cumin", amount: 12, unit: "oz" }] };
+    await user.click(await screen.findByRole("button", { name: "Lentil soup" }));
+
+    await user.click(await screen.findByRole("button", { name: "I made this" }));
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Left alone, in a different kind of unit: 12 oz Ground cumin.");
+  });
+
+  it("says nothing about other units when there was none", async () => {
+    const { user } = open();
+    await user.click(await screen.findByRole("button", { name: "Lentil soup" }));
+
+    await user.click(await screen.findByRole("button", { name: "I made this" }));
+
+    expect((await screen.findByRole("status")).textContent).not.toContain("different kind of unit");
+  });
+
   it("sends the servings the person typed", async () => {
     const { api, user } = open();
     await user.click(await screen.findByRole("button", { name: "Lentil soup" }));

@@ -48,7 +48,7 @@ const list: ShoppingList = {
   start: "2026-11-23",
   end: "2026-11-29",
   createdAt: "2026-11-22T18:00:00.000Z",
-  items: [{ id: "88888888-8888-4888-8888-888888888888", foodId: null, name: "Bay leaves", quantity: null, unit: null, unitId: null, source: "manual", checked: false }],
+  items: [{ id: "88888888-8888-4888-8888-888888888888", foodId: null, name: "Bay leaves", quantity: null, unit: null, unitId: null, source: "manual", checked: false, uncounted: null }],
 };
 
 function fakeReads(overrides: { recipes?: Partial<RecipeStore>; plan?: Partial<MealPlan>; pantry?: Partial<Pantry>; lists?: Partial<ShoppingLists> } = {}) {

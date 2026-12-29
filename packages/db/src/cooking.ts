@@ -14,6 +14,17 @@ export interface Shortfall {
   unit: string;
 }
 
+/**
+ * Stock that wasn't touched because it is counted in a different kind of unit than the recipe
+ * line (ounces of a spice against teaspoons), while the line still wasn't fully covered.
+ */
+export interface UncountedStock {
+  food: string;
+  product: string;
+  amount: number;
+  unit: string;
+}
+
 export interface CookResult {
   eventId: string;
   recipeId: string;
@@ -22,6 +33,7 @@ export interface CookResult {
   cookedAt: string;
   used: UsedStock[];
   shortfalls: Shortfall[];
+  uncounted: UncountedStock[];
 }
 
 export interface CookOptions {
@@ -45,7 +57,7 @@ export interface Cooking {
    * "I made this": takes each ingredient out of the matching pantry products' stock (scaled
    * to the servings made, converted between units of one kind), then records a cooked event.
    * Foods with no product, lines with no amount and units that can't be converted are left
-   * alone, and stock stops at 0. All of it happens in one transaction.
+   * alone (stock in another kind of unit is reported in `uncounted`), and stock stops at 0. All of it happens in one transaction.
    */
   cook(householdId: string, recipeId: string, options?: CookOptions): Promise<CookResult>;
 }
@@ -132,6 +144,7 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
         const taken = new Map<string, number>(); // product id -> total taken
         const used: UsedStock[] = [];
         const shortfalls: Shortfall[] = [];
+        const uncounted: UncountedStock[] = [];
 
         for (const ingredient of ingredients) {
           let remaining = round4(ingredient.quantity * scale); // in the ingredient's unit
@@ -153,6 +166,16 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
             else used.push({ product: product.name, amount: take, unit: product.unit });
           }
           if (tracked && remaining > 0) shortfalls.push({ food: ingredient.food, amount: remaining, unit: ingredient.unit });
+          if (remaining > 0) {
+            // Stock of this food in another kind of unit can't be taken off: say so, don't stay quiet.
+            for (const product of products) {
+              if (product.food_id.toLowerCase() !== ingredient.food_id.toLowerCase() || product.stock <= 0) continue;
+              if (factor(ingredient.unit_id, product.unit_id) !== undefined) continue;
+              if (!uncounted.some((u) => u.food === ingredient.food && u.product === product.name && u.unit === product.unit)) {
+                uncounted.push({ food: ingredient.food, product: product.name, amount: product.stock, unit: product.unit });
+              }
+            }
+          }
         }
 
         for (const [productId, amount] of taken) {
@@ -186,6 +209,7 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
           cookedAt: event.cooked_at.toISOString(),
           used,
           shortfalls,
+          uncounted,
         };
       } catch (error) {
         await tx.rollback().catch(() => undefined);

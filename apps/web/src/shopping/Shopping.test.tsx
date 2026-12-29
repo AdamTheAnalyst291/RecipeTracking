@@ -25,6 +25,17 @@ describe("the shopping list screen", () => {
     expect(screen.getByText(/Mon 23 Nov – Sun 29 Nov · 3 to get/)).toBeTruthy();
   });
 
+  it("says on a line when pantry stock was left out because it is in a different kind of unit", async () => {
+    const list = sampleList();
+    list.items[1] = { ...list.items[1]!, uncounted: { quantity: 12, unit: "oz", unitId: "u-oz" } };
+    open(inMemoryShoppingApi(list));
+
+    await screen.findByText("Lentils");
+    const [flour, lentils] = toGet();
+    expect(within(lentils!).getByText("12 oz in stock can't be counted: different unit")).toBeTruthy();
+    expect(within(flour!).queryByText(/in stock/)).toBeNull();
+  });
+
   it("explains when there is no list yet, and makes one for the coming week", async () => {
     const api = inMemoryShoppingApi(null);
     const { user } = open(api);

@@ -12,6 +12,11 @@ export interface ShoppingItem {
   /** `plan`: worked out from the meal plan. `manual`: added by hand. */
   source: "plan" | "manual";
   checked: boolean;
+  /**
+   * Pantry stock of this food that was left out of the sum because it is counted in a different
+   * kind of unit than this line; null when there is none. Set only on lines from the plan.
+   */
+  uncounted: { quantity: number; unit: string; unitId: string } | null;
 }
 
 /** A list built for the days `start` to `end` inclusive (`YYYY-MM-DD`). `createdAt` is ISO 8601, UTC. */
@@ -65,8 +70,11 @@ function checkDate(value: unknown, what: string): asserts value is string {
 }
 
 const itemSelect = `
-  SELECT i.id, i.food_id AS foodId, i.name, i.quantity, u.abbreviation AS unit, i.unit_id AS unitId, i.source, i.checked
-  FROM shopping_list_item i LEFT JOIN unit u ON u.id = i.unit_id`;
+  SELECT i.id, i.food_id AS foodId, i.name, i.quantity, u.abbreviation AS unit, i.unit_id AS unitId, i.source, i.checked,
+         i.uncounted_quantity AS uncountedQuantity, i.uncounted_unit_id AS uncountedUnitId, uu.abbreviation AS uncountedUnit
+  FROM shopping_list_item i
+  LEFT JOIN unit u ON u.id = i.unit_id
+  LEFT JOIN unit uu ON uu.id = i.uncounted_unit_id`;
 
 interface ItemRow {
   id: string;
@@ -77,6 +85,9 @@ interface ItemRow {
   unitId: string | null;
   source: "plan" | "manual";
   checked: boolean;
+  uncountedQuantity: number | null;
+  uncountedUnitId: string | null;
+  uncountedUnit: string | null;
 }
 
 const toItem = (row: ItemRow): ShoppingItem => ({
@@ -88,6 +99,10 @@ const toItem = (row: ItemRow): ShoppingItem => ({
   unitId: row.unitId === null ? null : String(row.unitId).toLowerCase(),
   source: row.source,
   checked: Boolean(row.checked),
+  uncounted:
+    row.uncountedQuantity === null || row.uncountedUnitId === null || row.uncountedUnit === null
+      ? null
+      : { quantity: Number(row.uncountedQuantity), unit: row.uncountedUnit, unitId: String(row.uncountedUnitId).toLowerCase() },
 });
 
 export function createShoppingLists(pool: mssql.ConnectionPool): ShoppingLists {
@@ -175,7 +190,7 @@ export function createShoppingLists(pool: mssql.ConnectionPool): ShoppingLists {
 
         const stock = (
           await request().query(
-            `SELECT p.food_id, p.stock_quantity, p.unit_id, u.kind AS unit_kind
+            `SELECT p.food_id, p.stock_quantity, p.unit_id, u.abbreviation AS unit, u.kind AS unit_kind
              FROM product p JOIN unit u ON u.id = p.unit_id
              WHERE p.household_id = @h AND p.is_staple = 1`,
           )
@@ -184,6 +199,7 @@ export function createShoppingLists(pool: mssql.ConnectionPool): ShoppingLists {
             foodId: String(row.food_id),
             quantity: Number(row.stock_quantity),
             unitId: String(row.unit_id),
+            unit: row.unit,
             unitKind: row.unit_kind,
           }),
         );
@@ -215,9 +231,11 @@ export function createShoppingLists(pool: mssql.ConnectionPool): ShoppingLists {
             .input("name", mssql.NVarChar(200), need.food)
             .input("quantity", mssql.Decimal(12, 4), need.quantity)
             .input("unit", GUID, need.unitId)
+            .input("uncountedQuantity", mssql.Decimal(18, 4), need.uncounted?.quantity ?? null)
+            .input("uncountedUnit", GUID, need.uncounted?.unitId ?? null)
             .query(
-              `INSERT shopping_list_item (list_id, household_id, food_id, name, quantity, unit_id, source)
-               VALUES (@l, @h, @food, @name, @quantity, @unit, 'plan')`,
+              `INSERT shopping_list_item (list_id, household_id, food_id, name, quantity, unit_id, uncounted_quantity, uncounted_unit_id, source)
+               VALUES (@l, @h, @food, @name, @quantity, @unit, @uncountedQuantity, @uncountedUnit, 'plan')`,
             );
         }
 

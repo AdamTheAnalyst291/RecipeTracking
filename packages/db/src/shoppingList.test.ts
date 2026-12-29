@@ -132,6 +132,24 @@ describe.skipIf(!testServer)("shopping lists", () => {
     expect(summary(list)).toEqual(["Flour: 200 g", "Olive oil: 4 tbsp", "Onion: 100 g", "Onion: 6 ea"]);
   });
 
+  it("keeps a line whose staple is in another kind of unit, and remembers the stock it left out", async () => {
+    const h = await newHousehold();
+    const shakshuka = await recipe(h, "Shakshuka", 2, [
+      { food: "Ground cumin", quantity: 2, unit: "tsp" },
+      { food: "Ground coriander", quantity: 2, unit: "tsp" },
+    ]);
+    await plan(h, "2026-11-23", shakshuka, 2);
+    await pantry.addProduct(h, { foodId: await food(h, "Ground cumin"), unitId: unit.oz!, stockQuantity: 12, staple: true });
+    await pantry.addProduct(h, { foodId: await food(h, "Ground coriander"), unitId: unit.tsp!, stockQuantity: 6, staple: true });
+
+    const made = await lists.generate(h, "2026-11-23", "2026-11-29");
+    const loaded = await lists.latest(h);
+
+    expect(summary(made)).toEqual(["Ground cumin: 2 tsp"]); // the coriander is in the right kind of unit
+    expect(made.items[0]?.uncounted).toMatchObject({ quantity: 12, unit: "oz" });
+    expect(loaded?.items).toEqual(made.items); // still there after a reload
+  });
+
   it("only counts meals within the dates and the household's own", async () => {
     const h = await fixtureWeek();
     const other = await newHousehold();

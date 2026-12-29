@@ -91,6 +91,7 @@ export function inMemoryRecipeApi(initial: Recipe[] = [lentilSoup, flatbread]): 
         cookedAt: "2026-11-22T12:00:00.000Z",
         used: [{ product: "Flour", amount: 100, unit: "g" }],
         shortfalls: [],
+        uncounted: [],
         ...api.cookResult,
       };
     },

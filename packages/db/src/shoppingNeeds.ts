@@ -21,6 +21,8 @@ export interface StockLine {
   foodId: string;
   quantity: number;
   unitId: string;
+  /** The unit's abbreviation, such as `oz`. */
+  unit: string;
   unitKind: string;
 }
 
@@ -31,6 +33,13 @@ export interface Need {
   quantity: number | null;
   unitId: string | null;
   unit: string | null;
+  /**
+   * Stock of this food that is in the pantry but left out of the sum, because it is counted in
+   * a different kind of unit than this line (ounces of a spice against teaspoons). Null when
+   * there is none. If it is in several units, only the first unit is named (the rest is added
+   * to it when they convert).
+   */
+  uncounted: { quantity: number; unitId: string; unit: string } | null;
 }
 
 /** How many `to` one `from` is, or undefined when they aren't the same kind of unit. */
@@ -84,18 +93,27 @@ export function calculateNeeds(lines: PlannedLine[], stock: StockLine[], convert
       // "To taste": drop it when the food has an amount somewhere else, or its staple is in stock.
       if (groups.some((g) => g !== group && same(g.foodId, group.foodId) && g.quantity !== null)) continue;
       if (foodStock.some((s) => s.quantity > 0)) continue;
-      needs.push({ foodId: group.foodId, food: group.food, quantity: null, unitId: null, unit: null });
+      needs.push({ foodId: group.foodId, food: group.food, quantity: null, unitId: null, unit: null, uncounted: null });
       continue;
     }
 
     let remaining = round4(group.quantity);
+    let uncounted: NonNullable<Need["uncounted"]> | undefined;
     for (const s of foodStock) {
       // A line with no unit ("2 onions") is a count, so only stock counted in each offsets it.
       const f = group.unitId === null ? (s.unitKind === "count" ? 1 : undefined) : same(s.unitId, group.unitId) ? 1 : convert(s.unitId, group.unitId);
-      if (f !== undefined) remaining = round4(remaining - s.quantity * f);
+      if (f !== undefined) {
+        remaining = round4(remaining - s.quantity * f);
+      } else if (s.quantity > 0) {
+        if (!uncounted) uncounted = { quantity: s.quantity, unitId: s.unitId, unit: s.unit };
+        else {
+          const toFirst: number | undefined = same(s.unitId, uncounted.unitId) ? 1 : convert(s.unitId, uncounted.unitId);
+          if (toFirst !== undefined) uncounted.quantity = round4(uncounted.quantity + s.quantity * toFirst);
+        }
+      }
     }
     if (remaining <= 0) continue;
-    needs.push({ foodId: group.foodId, food: group.food, quantity: remaining, unitId: group.unitId, unit: group.unit });
+    needs.push({ foodId: group.foodId, food: group.food, quantity: remaining, unitId: group.unitId, unit: group.unit, uncounted: uncounted ?? null });
   }
 
   return needs.sort((a, b) => a.food.localeCompare(b.food) || (a.unit ?? "").localeCompare(b.unit ?? ""));

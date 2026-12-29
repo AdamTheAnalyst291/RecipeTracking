@@ -31,8 +31,9 @@ export interface NewProduct {
 
 /** What the add-product form chooses from. */
 export interface FormOptions {
-  foods: { id: string; name: string }[];
-  units: { id: string; name: string; abbreviation: string }[];
+  /** `recipeUnit`: the unit the household's recipes use most for the food, or null when none has it with a unit. */
+  foods: { id: string; name: string; recipeUnit: { unitId: string; unit: string; kind: string } | null }[];
+  units: { id: string; name: string; abbreviation: string; kind: string }[];
 }
 
 export type StockChange = { set: number } | { delta: number };
@@ -60,6 +61,12 @@ export interface Pantry {
   formOptions(householdId: string): Promise<FormOptions>;
   adjustStock(householdId: string, productId: string, change: StockChange): Promise<Product>;
   setStaple(householdId: string, productId: string, staple: boolean): Promise<Product>;
+  /**
+   * Counts the product in another unit, with the stock counted again in it. Nothing is
+   * converted: a spice in oz becomes tsp by saying how many tsp are there. The latest price is
+   * for a package in the old unit, so it is cleared. One statement, so no half-change.
+   */
+  setUnit(householdId: string, productId: string, unitId: string, stockQuantity: number): Promise<Product>;
   setPrice(householdId: string, productId: string, price: Price): Promise<Product>;
   /**
    * Of these foods, the ones to assume we need: those no staple product tracks, and tracked
@@ -205,12 +212,29 @@ export function createPantry(pool: mssql.ConnectionPool): Pantry {
       const foods = await pool
         .request()
         .input("h", mssql.UniqueIdentifier, householdId)
-        .query("SELECT id, name FROM food WHERE household_id = @h ORDER BY name");
+        .query(`
+          SELECT f.id, f.name, r.unit_id AS unitId, r.unit, r.kind
+          FROM food f
+          LEFT JOIN (
+            SELECT i.food_id, i.unit_id, u.abbreviation AS unit, u.kind,
+                   ROW_NUMBER() OVER (PARTITION BY i.food_id ORDER BY COUNT(*) DESC, u.name) AS rank
+            FROM recipe_ingredient i JOIN unit u ON u.id = i.unit_id
+            WHERE i.household_id = @h
+            GROUP BY i.food_id, i.unit_id, u.abbreviation, u.kind, u.name
+          ) r ON r.food_id = f.id AND r.rank = 1
+          WHERE f.household_id = @h ORDER BY f.name`);
       // Weights, then volumes, then everything counted, as the recipe editor lists them.
       const units = await pool
         .request()
-        .query("SELECT id, name, abbreviation FROM unit ORDER BY CASE kind WHEN 'mass' THEN 1 WHEN 'volume' THEN 2 ELSE 3 END, name");
-      return { foods: foods.recordset as FormOptions["foods"], units: units.recordset as FormOptions["units"] };
+        .query("SELECT id, name, abbreviation, kind FROM unit ORDER BY CASE kind WHEN 'mass' THEN 1 WHEN 'volume' THEN 2 ELSE 3 END, name");
+      return {
+        foods: (foods.recordset as { id: string; name: string; unitId: string | null; unit: string | null; kind: string | null }[]).map((f) => ({
+          id: f.id,
+          name: f.name,
+          recipeUnit: f.unitId === null ? null : { unitId: f.unitId, unit: f.unit as string, kind: f.kind as string },
+        })),
+        units: units.recordset as FormOptions["units"],
+      };
     },
 
     async listProducts(householdId) {
@@ -251,6 +275,26 @@ export function createPantry(pool: mssql.ConnectionPool): Pantry {
         .input("p", mssql.UniqueIdentifier, productId)
         .input("staple", mssql.Bit, staple)
         .query("UPDATE product SET is_staple = @staple OUTPUT inserted.id WHERE household_id = @h AND id = @p");
+      if (r.recordset.length === 0) throw new PantryError("not-found", "No such product.");
+      return getProduct(householdId, productId);
+    },
+
+    async setUnit(householdId, productId, unitId, stockQuantity) {
+      checkQuantity(stockQuantity, "Stock", { allowZero: true });
+      const r = await pool
+        .request()
+        .input("h", mssql.UniqueIdentifier, householdId)
+        .input("p", mssql.UniqueIdentifier, productId)
+        .input("u", mssql.UniqueIdentifier, unitId)
+        .input("stock", mssql.Decimal(18, 4), stockQuantity)
+        .query(`
+          UPDATE product SET unit_id = @u, stock_quantity = @stock, price_cents = NULL, package_quantity = NULL, price_date = NULL
+          OUTPUT inserted.id WHERE household_id = @h AND id = @p`)
+        .catch((error: unknown) => {
+          // The unit foreign key is the only thing that can refuse a valid-looking change here.
+          if (error instanceof mssql.RequestError && error.number === 547) throw new PantryError("not-found", "No such unit.");
+          throw error;
+        });
       if (r.recordset.length === 0) throw new PantryError("not-found", "No such product.");
       return getProduct(householdId, productId);
     },

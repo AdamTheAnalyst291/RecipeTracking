@@ -15,6 +15,7 @@ const result = {
   cookedAt: "2026-11-22T12:00:00.000Z",
   used: [{ product: "Flour", amount: 250, unit: "g" }],
   shortfalls: [],
+  uncounted: [],
 };
 
 function setup(cook: Cooking["cook"] = vi.fn(async () => result)) {
