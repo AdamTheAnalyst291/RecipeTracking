@@ -1,5 +1,6 @@
 import mssql from "mssql";
 import { loadMeasureConvert } from "./foodMeasures.js";
+import { COUNT_UNIT } from "./measures.js";
 
 /** One pantry product that was drawn down, with how much (in the product's own unit). */
 export interface UsedStock {
@@ -81,8 +82,9 @@ interface IngredientRow {
   food_id: string;
   food: string;
   quantity: number;
-  unit_id: string;
-  unit: string;
+  /** Null for a line with no unit ("2 onions"), which counts "each". */
+  unit_id: string | null;
+  unit: string | null;
 }
 
 interface ProductRow {
@@ -91,6 +93,7 @@ interface ProductRow {
   name: string;
   unit_id: string;
   unit: string;
+  kind: string;
   stock: number;
 }
 
@@ -125,7 +128,7 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
             `SELECT i.food_id, f.name AS food, i.quantity, i.unit_id, u.abbreviation AS unit
              FROM recipe_ingredient i
              JOIN food f ON f.id = i.food_id
-             JOIN unit u ON u.id = i.unit_id
+             LEFT JOIN unit u ON u.id = i.unit_id
              WHERE i.recipe_id = @r AND i.quantity IS NOT NULL
              ORDER BY i.position`,
           )
@@ -135,7 +138,7 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
         // locked in id order, so two cooks sharing products can't wait on each other.
         const products = (
           await request().query(
-            `SELECT p.id, p.food_id, p.name, p.unit_id, u.abbreviation AS unit, p.stock_quantity AS stock
+            `SELECT p.id, p.food_id, p.name, p.unit_id, u.abbreviation AS unit, u.kind, p.stock_quantity AS stock
              FROM product p WITH (UPDLOCK, ROWLOCK) JOIN unit u ON u.id = p.unit_id
              WHERE p.household_id = @h
                AND p.food_id IN (SELECT food_id FROM recipe_ingredient WHERE recipe_id = @r)
@@ -154,8 +157,10 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
          * How many of `to` one of `from` is: the unit table within a kind, a recorded measure of
          * this food across kinds, and undefined when neither applies.
          */
-        const factor = (foodId: string, from: string, to: string): { factor: number; estimate: boolean } | undefined => {
+        const factor = (foodId: string, from: string, to: string, toKind: string): { factor: number; estimate: boolean } | undefined => {
           if (from.toLowerCase() === to.toLowerCase()) return { factor: 1, estimate: false };
+          // A line with no unit is a count: stock counted in each offsets it directly.
+          if (from === COUNT_UNIT && toKind === "count") return { factor: 1, estimate: false };
           const same = conversions.get(`${from.toLowerCase()}>${to.toLowerCase()}`);
           return same !== undefined ? { factor: same, estimate: false } : measure(foodId, from, to);
         };
@@ -172,7 +177,7 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
           for (const product of products) {
             if (remaining <= 0) break;
             if (product.food_id.toLowerCase() !== ingredient.food_id.toLowerCase()) continue;
-            const conversion = factor(ingredient.food_id, ingredient.unit_id, product.unit_id);
+            const conversion = factor(ingredient.food_id, ingredient.unit_id ?? COUNT_UNIT, product.unit_id, product.kind);
             if (conversion === undefined) continue;
             const f = conversion.factor;
             tracked = true;
@@ -187,12 +192,12 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
             else used.push({ product: product.name, amount: take, unit: product.unit });
             if (conversion.estimate) estimated.push({ food: ingredient.food, product: product.name, amount: take, unit: product.unit });
           }
-          if (tracked && remaining > 0) shortfalls.push({ food: ingredient.food, amount: remaining, unit: ingredient.unit });
+          if (tracked && remaining > 0) shortfalls.push({ food: ingredient.food, amount: remaining, unit: ingredient.unit ?? "each" });
           if (remaining > 0) {
             // Stock of this food that no measure joins to the recipe's unit: say so, don't stay quiet.
             for (const product of products) {
               if (product.food_id.toLowerCase() !== ingredient.food_id.toLowerCase() || product.stock <= 0) continue;
-              if (factor(ingredient.food_id, ingredient.unit_id, product.unit_id) !== undefined) continue;
+              if (factor(ingredient.food_id, ingredient.unit_id ?? COUNT_UNIT, product.unit_id, product.kind) !== undefined) continue;
               if (!uncounted.some((u) => u.food === ingredient.food && u.product === product.name && u.unit === product.unit)) {
                 uncounted.push({ food: ingredient.food, product: product.name, amount: product.stock, unit: product.unit });
               }
