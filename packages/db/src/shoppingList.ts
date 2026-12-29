@@ -236,7 +236,7 @@ export function createShoppingLists(pool: mssql.ConnectionPool): ShoppingLists {
             .input("uq", mssql.Decimal(18, 4), need.uncounted?.quantity ?? null)
             .input("uu", GUID, need.uncounted?.unitId ?? null)
             .input("eq", mssql.Decimal(18, 4), need.estimated?.quantity ?? null)
-            .input("eu", GUID, need.estimated ? need.estimated.unitId : null)
+            .input("eu", GUID, need.estimated?.unitId ?? null)
             .query(
               `INSERT shopping_list_item (list_id, household_id, food_id, name, quantity, unit_id, source,
                                           uncounted_quantity, uncounted_unit_id, estimated_quantity, estimated_unit_id)

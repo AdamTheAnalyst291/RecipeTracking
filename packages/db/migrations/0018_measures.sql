@@ -1,5 +1,5 @@
--- Measures that join weight, volume and count for one food (card K13, ADR-40). Adds tables
--- and four nullable columns; no row is changed and nothing is dropped. Relies on 0001 (food,
+-- Measures that join weight, volume and count for one food (card K13, ADR-40). Adds five tables
+-- and four nullable columns on shopping_list_item; no row is changed and nothing is dropped. Relies on 0001 (food,
 -- household, unit) and 0007 (shopping_list_item).
 
 -- Reference foods: public measurements every household shares, loaded by an import script

@@ -35,11 +35,7 @@ export interface Uncounted {
 }
 
 /** Stock that was taken off using an estimate rather than a measure, so the line says so. */
-export interface Estimated {
-  quantity: number;
-  unitId: string;
-  unit: string;
-}
+export type Estimated = Uncounted;
 
 /** One line to buy. `quantity`, `unitId` and `unit` are null for a food with no amount. */
 export interface Need {

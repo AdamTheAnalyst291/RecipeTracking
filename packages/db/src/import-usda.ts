@@ -8,6 +8,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sqlTarget } from "./connect.js";
 import { importUsdaMeasures, type UsdaSource } from "./usdaImport.js";
+
+const isUsdaSource = (value: string | undefined): value is UsdaSource => value === "usda-foundation" || value === "usda-sr-legacy";
 import { parseCsv, readUsdaMeasures } from "./usdaMeasures.js";
 
 const args = process.argv.slice(2).filter((a) => a !== "--");
@@ -16,7 +18,7 @@ const cutoffAt = args.indexOf("--min-data-points");
 const minDataPoints = cutoffAt >= 0 ? Number(args[cutoffAt + 1]) : undefined;
 const positional = args.filter((a, i) => !a.startsWith("--") && !(cutoffAt >= 0 && i === cutoffAt + 1));
 const [folder, source] = positional;
-if (!folder || (source !== "usda-foundation" && source !== "usda-sr-legacy") || (minDataPoints !== undefined && !Number.isFinite(minDataPoints))) {
+if (!folder || !isUsdaSource(source) || (minDataPoints !== undefined && !Number.isFinite(minDataPoints))) {
   console.error("Usage: import:usda -- <folder with food.csv, food_portion.csv, measure_unit.csv> <usda-foundation|usda-sr-legacy> [--min-data-points N] [--dry-run]");
   process.exit(1);
 }
@@ -35,7 +37,7 @@ if (!target) {
 console.log(`Connecting to ${target.label}...`);
 const pool = await target.connect();
 try {
-  const result = await importUsdaMeasures(pool, source as UsdaSource, report.foods);
+  const result = await importUsdaMeasures(pool, source, report.foods);
   console.log(`Loaded ${result.foods} reference foods and ${result.measures} measures.`);
 } finally {
   await pool.close();
