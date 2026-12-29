@@ -4,7 +4,8 @@
 // unzip it, then run from the repo root:
 //   pnpm --filter @kitchen/db import:usda -- <folder with food.csv> usda-sr-legacy [--min-data-points N] [--write]
 // Without --write it only reads the files and prints what it would load, and never connects to a
-// database, whatever SQL_SERVER and SQL_DATABASE say. Reads three files from the folder:
+// database, whatever SQL_SERVER and SQL_DATABASE say. With --write it loads in batches of 500 foods
+// inside one transaction and prints a line after each batch (nothing is saved until the last one). Reads three files from the folder:
 // food.csv, food_portion.csv and measure_unit.csv.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -45,7 +46,9 @@ if (!target) {
 console.log(`Connecting to ${target.label}...`);
 const pool = await target.connect();
 try {
-  const result = await importUsdaMeasures(pool, source, report.foods);
+  const result = await importUsdaMeasures(pool, source, report.foods, {
+    onProgress: (loaded, total) => console.log(`Loaded ${loaded} of ${total} foods...`),
+  });
   console.log(`Loaded ${result.foods} reference foods and ${result.measures} measures.`);
 } finally {
   await pool.close();
