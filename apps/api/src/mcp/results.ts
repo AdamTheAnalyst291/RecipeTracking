@@ -69,7 +69,11 @@ export function listBody(list: ShoppingList) {
     start: list.start,
     end: list.end,
     createdAt: list.createdAt,
-    items: page.items.map((i) => ({ name: clean(i.name), quantity: i.quantity, unit: cleanOrNull(i.unit), source: i.source, checked: i.checked })),
+    items: page.items.map((i) => ({ name: clean(i.name), quantity: i.quantity, unit: cleanOrNull(i.unit), source: i.source,
+      checked: i.checked,
+      uncounted: i.uncounted === null ? null : { quantity: i.uncounted.quantity, unit: clean(i.uncounted.unit) },
+      estimated: i.estimated === null ? null : { quantity: i.estimated.quantity, unit: clean(i.estimated.unit) },
+    })),
     truncated: page.truncated,
     totalItems: list.items.length,
   };

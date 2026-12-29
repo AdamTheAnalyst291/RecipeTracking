@@ -10,7 +10,7 @@ const ITEM = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const UNIT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const user: SignedInUser = { objectId: "33333333-3333-4333-8333-333333333333", name: "Test User", household: { id: "home", memberObjectIds: [] } };
 
-const item: ShoppingItem = { id: ITEM, foodId: null, name: "Milk", quantity: 2, unit: "l", unitId: UNIT, source: "manual", checked: false };
+const item: ShoppingItem = { id: ITEM, foodId: null, name: "Milk", quantity: 2, unit: "l", unitId: UNIT, source: "manual", checked: false, uncounted: null, estimated: null };
 const list: ShoppingList = { id: LIST, start: "2026-11-23", end: "2026-11-29", createdAt: "2026-11-23T08:00:00.000Z", items: [item] };
 
 function fake(overrides: Partial<Record<keyof ShoppingLists, unknown>> = {}, now = new Date("2026-11-23T10:00:00Z")) {

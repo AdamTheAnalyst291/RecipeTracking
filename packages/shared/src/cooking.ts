@@ -14,4 +14,8 @@ export interface CookedResponse {
   used: { product: string; amount: number; unit: string }[];
   /** Foods the pantry didn't have enough of, in the recipe's unit. Stock stopped at 0. */
   shortfalls: { food: string; amount: number; unit: string }[];
+  /** Stock left alone because no recorded measure joins its unit to the recipe line's (12 oz of a spice against tsp). */
+  uncounted: { food: string; product: string; amount: number; unit: string }[];
+  /** Stock taken off using an estimate (a medium onion), not a measure. */
+  estimated: { food: string; product: string; amount: number; unit: string }[];
 }

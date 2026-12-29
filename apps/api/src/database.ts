@@ -1,4 +1,4 @@
-import { connectEntra, createBanks, createBudgets, createCooking, createMealPlan, createMoney, createPantry, createReceiptReminders, createReceiptSplits, createReceipts, createShoppingLists, resolveHousehold, type Pantry } from "@kitchen/db";
+import { connectEntra, createBanks, createBudgets, createCooking, createFoodMeasures, createMealPlan, createMoney, createPantry, createReceiptReminders, createReceiptSplits, createReceipts, createShoppingLists, resolveHousehold, type Pantry } from "@kitchen/db";
 import type { BankAccess } from "./functions/banks.js";
 import type { CookingAccess } from "./functions/cooking.js";
 import type { MealPlanAccess } from "./functions/mealPlan.js";
@@ -7,6 +7,7 @@ import type { ReceiptAccess } from "./mcp/receiptTool.js";
 import type { BudgetAccess } from "./functions/budgets.js";
 import type { MoneyAccess } from "./functions/money.js";
 import type { ReceiptSplitAccess } from "./functions/receiptSplits.js";
+import type { MeasuresAccess } from "./functions/measures.js";
 import type { PantryAccess } from "./functions/pantry.js";
 import type { ShoppingListAccess } from "./functions/shoppingList.js";
 import { createSqlRecipeStore, type RecipeStore } from "./recipes/store.js";
@@ -38,6 +39,13 @@ export const pantryAccess: PantryAccess = async (user) => {
   const db = await getPool();
   const householdId = await resolveHousehold(db, { objectId: user.objectId, displayName: user.name });
   return { pantry: createPantry(db), householdId };
+};
+
+/** The food measures for the signed-in member's household, against the real database. */
+export const measuresAccess: MeasuresAccess = async (user) => {
+  const db = await getPool();
+  const householdId = await resolveHousehold(db, { objectId: user.objectId, displayName: user.name });
+  return { measures: createFoodMeasures(db), householdId };
 };
 
 /** The meal plan for the signed-in member's household, against the real database. */

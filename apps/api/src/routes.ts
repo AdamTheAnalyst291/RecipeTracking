@@ -1,10 +1,11 @@
 import type { HttpHandler, HttpMethod } from "@azure/functions";
 import { withAuth, type AuthenticatedHandler, type Challenge, type Surface } from "./auth.js";
 import { bankServices } from "./bank/services.js";
-import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, moneyAccess, moneyToolAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
+import { bankAccess, budgetAccess, cookingAccess, mealPlanAccess, measuresAccess, moneyAccess, moneyToolAccess, pantryAccess, receiptAccess, receiptSplitAccess, recipeStore, shoppingListAccess } from "./database.js";
 import { createCookingHandler } from "./functions/cooking.js";
 import { health } from "./functions/health.js";
 import { meHandler } from "./functions/me.js";
+import { createMeasuresHandlers } from "./functions/measures.js";
 import { createPantryHandlers } from "./functions/pantry.js";
 import { createRecipeImportHandler } from "./functions/recipeImport.js";
 import { createRecipeHandlers } from "./functions/recipes.js";
@@ -21,6 +22,7 @@ const fetchPage = createPageFetcher();
 const recipeImport = createRecipeImportHandler(recipeStore, fetchPage);
 
 const pantry = createPantryHandlers(pantryAccess);
+const measures = createMeasuresHandlers(measuresAccess);
 const cooked = createCookingHandler(cookingAccess);
 
 import { createMealPlanHandlers } from "./functions/mealPlan.js";
@@ -72,6 +74,11 @@ const specs: RouteSpec[] = [
   { name: "pantryAdd", route: "pantry/products", methods: ["POST"], access: "household", handler: pantry.add },
   { name: "pantryOptions", route: "pantry/options", methods: ["GET"], access: "household", handler: pantry.options },
   { name: "pantryUpdate", route: "pantry/products/{id}", methods: ["PATCH"], access: "household", handler: pantry.update },
+  // Measures that join weight, volume and count for one food (card K13, ADR-40).
+  { name: "measuresInbox", route: "measures/inbox", methods: ["GET"], access: "household", handler: measures.inbox },
+  { name: "measuresFood", route: "measures/foods/{id}", methods: ["PUT"], access: "household", handler: measures.measure },
+  { name: "measuresReference", route: "measures/foods/{id}/reference", methods: ["PUT"], access: "household", handler: measures.reference },
+  { name: "measuresChoice", route: "measures/foods/{id}/choice", methods: ["PUT"], access: "household", handler: measures.choice },
   { name: "mealPlan", route: "meal-plan", methods: ["GET", "POST"], access: "household", handler: mealPlan.collection },
   { name: "mealPlanItem", route: "meal-plan/{id}", methods: ["PATCH", "DELETE"], access: "household", handler: mealPlan.item },
   { name: "shoppingList", route: "shopping-list", methods: ["GET", "POST"], access: "household", handler: shopping.collection },

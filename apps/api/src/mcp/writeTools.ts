@@ -158,7 +158,7 @@ export function registerWriteTools(
       title: "Mark a recipe cooked",
       description:
         "Records that a recipe was cooked ('I made this') and takes its ingredients, scaled to the servings made, out of pantry stock. " +
-        "Says what was used and what ran short. It can't be undone and calling it again takes the stock again. " +
+        "Says what was used, what ran short, any stock left alone because no measure joins its unit to the recipe's, and any taken off by an estimate. It can't be undone and calling it again takes the stock again. " +
         ASKED,
       inputSchema: z.object({
         recipeId: id.describe("A recipe id from get_recipes or get_meal_plan."),
@@ -172,12 +172,17 @@ export function registerWriteTools(
         const cooked = await cooking.cook(householdId, recipeId.toLowerCase(), servingsMade === undefined ? {} : { servingsMade });
         const used = capped(cooked.used, MCP_LIMITS.ingredients);
         const shortfalls = capped(cooked.shortfalls, MCP_LIMITS.ingredients);
+        const uncounted = capped(cooked.uncounted, MCP_LIMITS.ingredients);
+        const estimated = capped(cooked.estimated, MCP_LIMITS.ingredients);
         return json({
           cooked: {
             ...cooked,
             used: used.items.map((u) => ({ product: clean(u.product), amount: u.amount, unit: clean(u.unit) })),
             shortfalls: shortfalls.items.map((s) => ({ food: clean(s.food), amount: s.amount, unit: clean(s.unit) })),
-            truncated: used.truncated || shortfalls.truncated,
+            // Pantry stock left alone because no recorded measure joins its unit to the recipe line's.
+            uncounted: uncounted.items.map((u) => ({ food: clean(u.food), product: clean(u.product), amount: u.amount, unit: clean(u.unit) })),
+            estimated: estimated.items.map((u) => ({ food: clean(u.food), product: clean(u.product), amount: u.amount, unit: clean(u.unit) })),
+            truncated: used.truncated || shortfalls.truncated || uncounted.truncated || estimated.truncated,
           },
         });
       }),

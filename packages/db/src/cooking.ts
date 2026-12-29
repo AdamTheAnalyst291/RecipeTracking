@@ -1,4 +1,5 @@
 import mssql from "mssql";
+import { loadMeasureConvert } from "./foodMeasures.js";
 
 /** One pantry product that was drawn down, with how much (in the product's own unit). */
 export interface UsedStock {
@@ -14,6 +15,26 @@ export interface Shortfall {
   unit: string;
 }
 
+/**
+ * Stock that wasn't touched because it is counted in a different kind of unit than the recipe
+ * line (ounces of a spice against teaspoons) and no recorded measure joins the two, while the
+ * line still wasn't fully covered.
+ */
+export interface UncountedStock {
+  food: string;
+  product: string;
+  amount: number;
+  unit: string;
+}
+
+/** Stock taken off by an estimate (a medium onion) rather than a measure. */
+export interface EstimatedStock {
+  food: string;
+  product: string;
+  amount: number;
+  unit: string;
+}
+
 export interface CookResult {
   eventId: string;
   recipeId: string;
@@ -22,6 +43,8 @@ export interface CookResult {
   cookedAt: string;
   used: UsedStock[];
   shortfalls: Shortfall[];
+  uncounted: UncountedStock[];
+  estimated: EstimatedStock[];
 }
 
 export interface CookOptions {
@@ -45,7 +68,8 @@ export interface Cooking {
    * "I made this": takes each ingredient out of the matching pantry products' stock (scaled
    * to the servings made, converted between units of one kind), then records a cooked event.
    * Foods with no product, lines with no amount and units that can't be converted are left
-   * alone, and stock stops at 0. All of it happens in one transaction.
+   * alone (stock in another kind of unit with no recorded measure is reported in `uncounted`,
+   * stock taken off by an estimate in `estimated`), and stock stops at 0. All of it happens in one transaction.
    */
   cook(householdId: string, recipeId: string, options?: CookOptions): Promise<CookResult>;
 }
@@ -125,13 +149,22 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
         for (const row of (await new mssql.Request(tx).query("SELECT from_unit_id, to_unit_id, factor FROM unit_conversion")).recordset) {
           conversions.set(`${String(row.from_unit_id).toLowerCase()}>${String(row.to_unit_id).toLowerCase()}`, Number(row.factor));
         }
-        /** How many of `to` one of `from` is, or undefined when they aren't the same kind of unit. */
-        const factor = (from: string, to: string): number | undefined =>
-          from.toLowerCase() === to.toLowerCase() ? 1 : conversions.get(`${from.toLowerCase()}>${to.toLowerCase()}`);
+        const measure = await loadMeasureConvert(() => new mssql.Request(tx).input("h", GUID, householdId));
+        /**
+         * How many of `to` one of `from` is: the unit table within a kind, a recorded measure of
+         * this food across kinds, and undefined when neither applies.
+         */
+        const factor = (foodId: string, from: string, to: string): { factor: number; estimate: boolean } | undefined => {
+          if (from.toLowerCase() === to.toLowerCase()) return { factor: 1, estimate: false };
+          const same = conversions.get(`${from.toLowerCase()}>${to.toLowerCase()}`);
+          return same !== undefined ? { factor: same, estimate: false } : measure(foodId, from, to);
+        };
 
         const taken = new Map<string, number>(); // product id -> total taken
         const used: UsedStock[] = [];
         const shortfalls: Shortfall[] = [];
+        const uncounted: UncountedStock[] = [];
+        const estimated: EstimatedStock[] = [];
 
         for (const ingredient of ingredients) {
           let remaining = round4(ingredient.quantity * scale); // in the ingredient's unit
@@ -139,8 +172,9 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
           for (const product of products) {
             if (remaining <= 0) break;
             if (product.food_id.toLowerCase() !== ingredient.food_id.toLowerCase()) continue;
-            const f = factor(ingredient.unit_id, product.unit_id);
-            if (f === undefined) continue;
+            const conversion = factor(ingredient.food_id, ingredient.unit_id, product.unit_id);
+            if (conversion === undefined) continue;
+            const f = conversion.factor;
             tracked = true;
             const wanted = round4(remaining * f); // in the product's unit
             const take = Math.min(product.stock, wanted);
@@ -151,8 +185,19 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
             const earlier = used.find((u) => u.product === product.name && u.unit === product.unit);
             if (earlier) earlier.amount = round4(earlier.amount + take);
             else used.push({ product: product.name, amount: take, unit: product.unit });
+            if (conversion.estimate) estimated.push({ food: ingredient.food, product: product.name, amount: take, unit: product.unit });
           }
           if (tracked && remaining > 0) shortfalls.push({ food: ingredient.food, amount: remaining, unit: ingredient.unit });
+          if (remaining > 0) {
+            // Stock of this food that no measure joins to the recipe's unit: say so, don't stay quiet.
+            for (const product of products) {
+              if (product.food_id.toLowerCase() !== ingredient.food_id.toLowerCase() || product.stock <= 0) continue;
+              if (factor(ingredient.food_id, ingredient.unit_id, product.unit_id) !== undefined) continue;
+              if (!uncounted.some((u) => u.food === ingredient.food && u.product === product.name && u.unit === product.unit)) {
+                uncounted.push({ food: ingredient.food, product: product.name, amount: product.stock, unit: product.unit });
+              }
+            }
+          }
         }
 
         for (const [productId, amount] of taken) {
@@ -186,6 +231,8 @@ export function createCooking(pool: mssql.ConnectionPool): Cooking {
           cookedAt: event.cooked_at.toISOString(),
           used,
           shortfalls,
+          uncounted,
+          estimated,
         };
       } catch (error) {
         await tx.rollback().catch(() => undefined);
