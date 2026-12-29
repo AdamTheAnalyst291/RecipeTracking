@@ -37,15 +37,26 @@ export async function importUsdaMeasures(pool: mssql.ConnectionPool, source: Usd
       // by only adding what is new and removing what the source no longer has and nothing uses.
       const existing = (
         await new mssql.Request(tx).input("r", mssql.UniqueIdentifier, id).query(
-          "SELECT id, description, grams_per_ml, grams_per_each FROM reference_measure WHERE reference_food_id = @r",
+          "SELECT id, description, grams_per_ml, grams_per_each, data_points FROM reference_measure WHERE reference_food_id = @r",
         )
-      ).recordset as { id: string; description: string; grams_per_ml: number | null; grams_per_each: number | null }[];
+      ).recordset as { id: string; description: string; grams_per_ml: number | null; grams_per_each: number | null; data_points: number | null }[];
       const same = (m: ReferenceFoodOut["measures"][number], e: (typeof existing)[number]): boolean =>
         e.description === m.description &&
         Math.abs(Number(e.grams_per_ml ?? 0) - (m.gramsPerMl ?? 0)) < 1e-5 &&
         Math.abs(Number(e.grams_per_each ?? 0) - (m.gramsPerEach ?? 0)) < 1e-3;
       for (const m of food.measures) {
-        if (existing.some((e) => same(m, e))) continue;
+        const match = existing.find((e) => same(m, e));
+        if (match) {
+          // The same measure, but the source may now rest on more samples: update it in place, so a
+          // household's choice of it stays and no duplicate appears.
+          if ((match.data_points ?? null) !== m.dataPoints) {
+            await new mssql.Request(tx)
+              .input("m", mssql.UniqueIdentifier, match.id)
+              .input("dp", mssql.Int, m.dataPoints)
+              .query("UPDATE reference_measure SET data_points = @dp WHERE id = @m");
+          }
+          continue;
+        }
         await new mssql.Request(tx)
           .input("r", mssql.UniqueIdentifier, id)
           .input("d", mssql.NVarChar(200), m.description.slice(0, 200))
