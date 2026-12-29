@@ -76,7 +76,9 @@ export interface FoodMeasuresStore {
   inbox(householdId: string): Promise<MeasureInboxItem[]>;
 }
 
-const MAX_GRAMS = 1_000_000;
+/** The largest value `food_measure.value` (DECIMAL(12, 6)) can hold, less a little, so the cap and the column agree. */
+const MAX_VALUE = 999_999;
+const MAX_GRAMS = MAX_VALUE;
 const MAX_AMOUNT = 1_000_000;
 
 /** The units, in grams, millilitres or each, from the unit table. Units of other kinds get 1 and are never converted across kinds. */
@@ -175,7 +177,18 @@ export async function loadMeasureConvert(request: () => mssql.Request): Promise<
   return makeMeasureConvert(await loadUnitInfos(request), await loadFoodMeasures(request));
 }
 
-export function createFoodMeasures(pool: mssql.ConnectionPool): FoodMeasuresStore {
+export interface FoodMeasuresOptions {
+  /**
+   * Whether a measure typed now is tagged a pilot seed (ADR-40: entered by hand while the app is
+   * being seeded, to be compared with the reference). It is on while the pilot runs. To end the
+   * pilot, pass `pilotSeed: false` where this is created (`database.ts`); rows already written
+   * keep their tag.
+   */
+  pilotSeed?: boolean;
+}
+
+export function createFoodMeasures(pool: mssql.ConnectionPool, options: FoodMeasuresOptions = {}): FoodMeasuresStore {
+  const pilotSeed = options.pilotSeed ?? true;
   const GUID = mssql.UniqueIdentifier;
   const forHousehold = (householdId: string) => () => new mssql.Request(pool).input("h", GUID, householdId);
 
@@ -214,6 +227,7 @@ export function createFoodMeasures(pool: mssql.ConnectionPool): FoodMeasuresStor
         typedText = `1 each = ${input.grams} g`;
       }
       if (!(value > 0)) throw new FoodMeasureError("invalid", "That weight is too small to record.");
+      if (value > MAX_VALUE) throw new FoodMeasureError("invalid", "That works out to more grams per unit than can be recorded; check the amount and the weight.");
       // A weight typed for "one each" is an estimate unless the person says they weighed one.
       const estimate = input.estimate ?? input.kind === "each";
 
@@ -247,9 +261,10 @@ export function createFoodMeasures(pool: mssql.ConnectionPool): FoodMeasuresStor
           .input("text", mssql.NVarChar(100), typedText)
           .input("rv", mssql.Decimal(12, 6), referenceValue)
           .input("err", mssql.Decimal(9, 2), errorPercent)
+          .input("seed", mssql.Bit, pilotSeed)
           .query(
-            `INSERT food_measure (household_id, food_id, kind, value, tier, typed_text, reference_value, error_percent)
-             VALUES (@h, @f, @k, @v, @tier, @text, @rv, @err)`,
+            `INSERT food_measure (household_id, food_id, kind, value, tier, typed_text, how, pilot_seed, reference_value, error_percent)
+             VALUES (@h, @f, @k, @v, @tier, @text, 'typed', @seed, @rv, @err)`,
           );
         await tx.commit();
         return { kind: input.kind, gramsPerUnit: value, estimate, errorPercent };

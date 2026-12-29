@@ -283,6 +283,55 @@ describe.skipIf(!testServer)("measures across unit kinds", () => {
     expect((await store.inbox(h)).map((i) => i.food)).toContain("Ground cumin");
   });
 
+  it("takes a line with no unit ('2 onions') off stock in each, and through an estimate when stock is in grams", async () => {
+    const h = await newHousehold();
+    const eggs = await newFood(h, "Egg");
+    const eggRecipe = await planned(h, eggs, 2, null);
+    const carton = await pantry.addProduct(h, { foodId: eggs, unitId: unit.ea!, stockQuantity: 12 });
+    await cooking.cook(h, eggRecipe);
+    expect((await pantry.listProducts(h)).find((p) => p.id === carton.id)?.stockQuantity).toBe(10);
+
+    const onion = await newFood(h, "Onion");
+    const ref = await referenceFood("Onions, raw", [{ description: "medium", gramsPerEach: 110 }]);
+    await store.linkReference(h, onion, ref.id);
+    const onionRecipe = await planned(h, onion, 2, null);
+    const bag = await pantry.addProduct(h, { foodId: onion, unitId: unit.g!, stockQuantity: 500 });
+    const cooked = await cooking.cook(h, onionRecipe);
+    expect((await pantry.listProducts(h)).find((p) => p.id === bag.id)?.stockQuantity).toBeCloseTo(280, 2);
+    expect(cooked.estimated).toEqual([{ food: "Onion", product: "Onion", amount: expect.closeTo(220, 2), unit: "g" }]);
+  });
+
+  it("says a line with no unit couldn't be counted when stock is in grams and no measure exists", async () => {
+    const h = await newHousehold();
+    const leek = await newFood(h, "Leek");
+    const recipe = await planned(h, leek, 2, null);
+    await pantry.addProduct(h, { foodId: leek, unitId: unit.g!, stockQuantity: 300 });
+    const cooked = await cooking.cook(h, recipe);
+    expect(cooked.uncounted).toEqual([{ food: "Leek", product: "Leek", amount: 300, unit: "g" }]);
+    expect(cooked.shortfalls).toEqual([]);
+  });
+
+  it("stores a weight at the largest size the column holds, and refuses one past it without an error from the database", async () => {
+    const h = await newHousehold();
+    const food = await newFood(h, "Ground cumin");
+    const atCap = await store.setMeasure(h, food, { kind: "each", grams: 999_999 });
+    expect(atCap.gramsPerUnit).toBe(999_999);
+    expect(await rejection(store.setMeasure(h, food, { kind: "each", grams: 1_000_000 }))).toMatchObject({ code: "invalid" });
+    // A tiny amount makes a huge density: refused, not an arithmetic overflow.
+    expect(await rejection(store.setMeasure(h, food, { kind: "density", amount: 0.000001, unitId: unit.tsp!, grams: 900_000 }))).toMatchObject({ code: "invalid" });
+  });
+
+  it("tags a typed measure as a pilot seed only while the pilot setting is on", async () => {
+    const h = await newHousehold();
+    const food = await newFood(h, "Ground cumin");
+    await store.setMeasure(h, food, { kind: "density", amount: 1, unitId: unit.tsp!, grams: 2 });
+    const later = createFoodMeasures(pool, { pilotSeed: false });
+    const other = await newFood(h, "Ground coriander");
+    await later.setMeasure(h, other, { kind: "density", amount: 1, unitId: unit.tsp!, grams: 2 });
+    const rows = (await pool.request().input("h", h).query("SELECT f.name, m.pilot_seed FROM food_measure m JOIN food f ON f.id = m.food_id WHERE m.household_id = @h ORDER BY f.name")).recordset;
+    expect(rows.map((r) => [r.name, r.pilot_seed])).toEqual([["Ground coriander", false], ["Ground cumin", true]]);
+  });
+
   it("refuses measures it can't use", async () => {
     const h = await newHousehold();
     const food = await newFood(h, "Ground cumin");

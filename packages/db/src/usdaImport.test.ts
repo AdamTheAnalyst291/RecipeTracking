@@ -33,6 +33,20 @@ describe.skipIf(!testServer)("loading USDA measures", () => {
     expect(await counts()).toEqual({ foods: 1, measures: 1 });
   });
 
+  it("updates the sample count in place when the source changes it, without a second copy", async () => {
+    const withCount = (dataPoints: number) => ({
+      sourceFoodId: 2,
+      name: "Spices, coriander seed",
+      measures: [{ description: "1 tsp", gramsPerMl: 1.8 / 4.92892159, gramsPerEach: null, dataPoints }],
+    });
+    await importUsdaMeasures(pool, "usda-sr-legacy", [withCount(3)]);
+    await importUsdaMeasures(pool, "usda-sr-legacy", [withCount(9)]);
+    const rows = (
+      await pool.request().query("SELECT m.data_points FROM reference_measure m JOIN reference_food f ON f.id = m.reference_food_id WHERE f.source_food_id = 2")
+    ).recordset;
+    expect(rows.map((r) => r.data_points)).toEqual([9]);
+  });
+
   it("replaces a measure the source has changed, and keeps one a household chose", async () => {
     const h = (await pool.request().query("INSERT household (name) OUTPUT inserted.id VALUES ('Test household')")).recordset[0].id;
     const food = (await pool.request().input("h", h).query("INSERT food (household_id, name) OUTPUT inserted.id VALUES (@h, 'Ground cumin')")).recordset[0].id;
@@ -49,6 +63,7 @@ describe.skipIf(!testServer)("loading USDA measures", () => {
     await importUsdaMeasures(pool, "usda-sr-legacy", [cumin(2.5)]);
 
     // The new value is added; the old row stays because a household chose it.
-    expect((await counts()).measures).toBe(2);
+    const cuminMeasures = (await pool.request().query("SELECT COUNT(*) AS n FROM reference_measure m JOIN reference_food f ON f.id = m.reference_food_id WHERE f.source_food_id = 1")).recordset[0].n;
+    expect(cuminMeasures).toBe(2);
   });
 });
