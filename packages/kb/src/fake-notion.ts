@@ -61,6 +61,10 @@ export interface FakeNotion {
   requests: FakeRequest[];
   /** When set, every error body repeats the Authorization header, as a misbehaving server might. */
   echoTokenInErrors: boolean;
+  /** When set, every request is answered with a 307 to this address. */
+  redirectTo: string | undefined;
+  /** When set, requests under /v1/pages answer this status (for example 429 or 500). */
+  pagesStatus: number | undefined;
   close(): Promise<void>;
 }
 
@@ -97,7 +101,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export async function startFakeNotion(token: string): Promise<FakeNotion> {
-  const state = { pages: [] as FakePage[], requests: [] as FakeRequest[], echoTokenInErrors: false };
+  const state = { pages: [] as FakePage[], requests: [] as FakeRequest[], echoTokenInErrors: false, redirectTo: undefined as string | undefined, pagesStatus: undefined as number | undefined };
   const server: Server = createServer((req, res) => {
     void (async () => {
       const body = await readBody(req).catch(() => undefined);
@@ -123,6 +127,11 @@ export async function startFakeNotion(token: string): Promise<FakeNotion> {
         properties: p.properties,
       });
 
+      if (state.redirectTo) {
+        res.writeHead(307, { location: `${state.redirectTo}${path}` });
+        return res.end();
+      }
+      if (state.pagesStatus && path.startsWith("/v1/pages/")) return fail(state.pagesStatus, "rate_limited_or_unavailable", "try later");
       if (req.headers.authorization !== `Bearer ${token}`) return fail(401, "unauthorized", "API token is invalid.");
 
       const method = req.method;
@@ -174,6 +183,18 @@ export async function startFakeNotion(token: string): Promise<FakeNotion> {
     },
     set echoTokenInErrors(v: boolean) {
       state.echoTokenInErrors = v;
+    },
+    get redirectTo() {
+      return state.redirectTo;
+    },
+    set redirectTo(v: string | undefined) {
+      state.redirectTo = v;
+    },
+    get pagesStatus() {
+      return state.pagesStatus;
+    },
+    set pagesStatus(v: number | undefined) {
+      state.pagesStatus = v;
     },
     close: () => new Promise<void>((r) => server.close(() => r())),
   };

@@ -1,6 +1,6 @@
-import { ALLOWED_DATA_SOURCES, LESSONS_DATA_SOURCE_ID, NOTION_BASE_URL, NOTION_VERSION, PROJECT_DOCS_DATA_SOURCE_ID } from "./config.js";
-import { KbError, redact } from "./errors.js";
-import { guardRequest } from "./guard.js";
+import { ALLOWED_DATA_SOURCES, LESSONS_DATA_SOURCE_ID, PROJECT_DOCS_DATA_SOURCE_ID } from "./config.js";
+import { KbError } from "./errors.js";
+import { createHttp } from "./http.js";
 import { buildRow, LESSON_FIELDS, PROJECT_DOC_FIELDS, titleOf } from "./payload.js";
 
 export { KbError } from "./errors.js";
@@ -24,41 +24,9 @@ interface PageJson {
   parent?: { data_source_id?: unknown };
 }
 
-export function createKbClient(options: { token: string; baseUrl?: string }): KbClient {
-  const { token } = options;
-  const baseUrl = options.baseUrl ?? NOTION_BASE_URL;
-  if (!token) throw new KbError("No token given.");
-  const knownPages = new Set<string>();
-
-  async function send(method: string, path: string, body?: unknown): Promise<unknown> {
-    guardRequest(method, path, body, knownPages);
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}${path}`, {
-        method,
-        redirect: "error", // never forward the token to another address
-        headers: { authorization: `Bearer ${token}`, "notion-version": NOTION_VERSION, "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch (e) {
-      const code = (e as { cause?: { code?: string } }).cause?.code;
-      throw new KbError(`Could not reach Notion${code ? ` (${code})` : ""}.`);
-    }
-    const text = await response.text();
-    let json: unknown;
-    try {
-      json = text ? JSON.parse(text) : {};
-    } catch {
-      json = undefined;
-    }
-    if (!response.ok) {
-      const err = (json ?? {}) as { code?: unknown; message?: unknown };
-      const detail = typeof err.message === "string" ? err.message : "";
-      throw new KbError(redact(`Notion answered ${response.status}${typeof err.code === "string" ? ` ${err.code}` : ""}${detail ? `: ${detail}` : ""}`, token));
-    }
-    if (json === undefined) throw new KbError("Notion's answer was not JSON.");
-    return json;
-  }
+export function createKbClient(options: { token: string; baseUrl?: string; fetchImpl?: typeof fetch }): KbClient {
+  const http = createHttp(options);
+  const { send } = http;
 
   const toResult = (action: RowResult["action"], page: PageJson): RowResult => {
     if (typeof page.id !== "string") throw new KbError("Notion's answer had no page id.");
@@ -112,7 +80,7 @@ export function createKbClient(options: { token: string; baseUrl?: string }): Kb
         return toResult("created", await create(PROJECT_DOCS_DATA_SOURCE_ID, row));
       }
       const row = buildRow(PROJECT_DOC_FIELDS, input, "update");
-      knownPages.add(String(match.id));
+      http.allowPage(String(match.id));
       return toResult("updated", (await send("PATCH", `/v1/pages/${String(match.id)}`, { properties: row.properties })) as PageJson);
     },
   };

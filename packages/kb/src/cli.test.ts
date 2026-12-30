@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startFakeNotion, type FakeNotion } from "./fake-notion.js";
 import { runCli } from "./cli.js";
@@ -88,9 +91,31 @@ describe("kitchen-kb command", () => {
     expect(denied.err + denied.out).not.toContain("ntn_not-the-fake-token");
   });
 
-  it("reads the input from a file when a path is given, never the token", async () => {
-    const r = await run(["add-lesson", "--"], lesson, goodEnv());
-    expect(r.code).toBe(1); // extra arguments are refused; the input comes from stdin only
-    expect(r.err).toContain("stdin");
+  it("reads the row from a UTF-8 file, with or without a byte-order mark, and keeps non-ASCII text intact", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kb-test-"));
+    try {
+      const row = { title: "Caf\u00e9 \u2014 na\u00efve \u65e5\u672c\u8a9e", kind: "Learned", privateDataCheckDone: true };
+      const plain = join(dir, "plain.json");
+      const bom = join(dir, "bom.json");
+      await writeFile(plain, JSON.stringify(row), "utf8");
+      await writeFile(bom, "\uFEFF" + JSON.stringify(row), "utf8");
+      for (const file of [plain, bom]) {
+        const r = await runCli(["add-lesson", file], { env: goodEnv(), readStdin: async () => "not used", stdout: () => {}, stderr: () => {} });
+        expect(r).toBe(0);
+      }
+      const titles = notion.pages.map((p) => (p.properties.Title as { title: { text: { content: string } }[] }).title[0]!.text.content);
+      expect(titles).toEqual([row.title, row.title]);
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
+  it("says so, without printing the path's content, when the file cannot be read, and refuses a second argument", async () => {
+    const missing = await run(["add-lesson", "no-such-file.json"], "", goodEnv());
+    expect(missing.code).toBe(1);
+    expect(missing.err).toMatch(/Could not read/);
+    const extra = await run(["add-lesson", "a.json", "b.json"], lesson, goodEnv());
+    expect(extra.code).toBe(1);
+    expect(extra.err).toContain("Unexpected arguments");
   });
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_LESSONS_ID, FAKE_PROJECT_DOCS_ID, startFakeNotion, type FakeNotion } from "./fake-notion.js";
 import { createKbClient, KbError } from "./client.js";
+import { createHttp } from "./http.js";
 import { guardRequest } from "./guard.js";
 import { LESSONS_DATA_SOURCE_ID, PROJECT_DOCS_DATA_SOURCE_ID } from "./config.js";
 
@@ -201,5 +202,60 @@ describe("the token never appears in output", () => {
   it("is not in a successful result", async () => {
     const result = await client().addLesson(lesson);
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+});
+
+describe("the wiring: guard, redirects and row parents are applied on the real call path", () => {
+  const calls = () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, init });
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    return { seen, fetchImpl };
+  };
+
+  it("sends nothing at all for a request the guard refuses", async () => {
+    const { seen, fetchImpl } = calls();
+    const http = createHttp({ token: TOKEN, baseUrl: "http://127.0.0.1:1", fetchImpl });
+    const other = "11111111-1111-1111-1111-111111111111";
+    await expect(http.send("POST", "/v1/search", {})).rejects.toThrow(/Refused/);
+    await expect(http.send("GET", `/v1/pages/${other}`)).rejects.toThrow(/Refused/);
+    await expect(http.send("POST", "/v1/pages", { parent: { type: "data_source_id", data_source_id: other }, properties: {} })).rejects.toThrow(/Refused/);
+    await expect(http.send("PATCH", `/v1/pages/${other}`, { properties: {} })).rejects.toThrow(/Refused/);
+    expect(seen).toHaveLength(0);
+    http.allowPage(other);
+    await http.send("PATCH", `/v1/pages/${other}`, { properties: {} });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("asks fetch to refuse redirects, and a redirect to another address is never followed", async () => {
+    const { seen, fetchImpl } = calls();
+    await createHttp({ token: TOKEN, baseUrl: "http://127.0.0.1:1", fetchImpl }).send("POST", `/v1/data_sources/${LESSONS_DATA_SOURCE_ID}/query`, {});
+    expect(seen[0]!.init?.redirect).toBe("error");
+
+    const elsewhere = await startFakeNotion(TOKEN);
+    notion.redirectTo = elsewhere.url;
+    await expect(client().addLesson(lesson)).rejects.toThrow(/Could not reach Notion/);
+    await elsewhere.close();
+    expect(elsewhere.requests).toHaveLength(0);
+    expect(notion.pages).toHaveLength(0);
+  });
+
+  it("does not update a row that came back from a query but belongs to another database", async () => {
+    const stray = "22222222-2222-2222-2222-222222222222";
+    const sent: { method: string; path: string }[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      sent.push({ method: init?.method ?? "GET", path });
+      if (path.endsWith("/query")) {
+        return new Response(JSON.stringify({ results: [{ id: stray, parent: { data_source_id: "33333333-3333-3333-3333-333333333333" } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ id: "44444444-4444-4444-4444-444444444444", url: "https://example.test" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const result = await createKbClient({ token: TOKEN, baseUrl: "http://127.0.0.1:1", fetchImpl }).upsertProjectDoc(doc);
+    expect(result.action).toBe("created");
+    expect(sent.some((s) => s.path.includes(stray))).toBe(false);
+    expect(sent.some((s) => s.method === "PATCH")).toBe(false);
   });
 });

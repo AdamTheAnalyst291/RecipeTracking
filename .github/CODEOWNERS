@@ -7,6 +7,9 @@
 /CLAUDE.md                                @AdamTheAnalyst291
 /docs/agents/                             @AdamTheAnalyst291
 
+# The command that holds the Notion token and decides what child sessions may write (ADR-43)
+/packages/kb/                             @AdamTheAnalyst291
+
 # Workflows, actions, Dependabot and repo settings files
 /.github/                                 @AdamTheAnalyst291
 
