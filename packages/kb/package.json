@@ -4,9 +4,6 @@
   "private": true,
   "type": "module",
   "description": "Child sessions add rows to the Knowledge base (Lessons, Project docs) through the scoped Notion connection (ADR-43).",
-  "bin": {
-    "kitchen-kb": "./dist/cli.js"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint .",

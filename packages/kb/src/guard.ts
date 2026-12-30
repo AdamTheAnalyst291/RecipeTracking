@@ -22,12 +22,12 @@ export function guardRequest(method: string, path: string, body: unknown, knownP
     }
     return;
   }
-  const query = /^\/v1\/data_sources\/([^/]+)\/query$/.exec(path);
+  const query = /^\/v1\/data_sources\/([0-9a-f-]{36})\/query$/.exec(path);
   if (method === "POST" && query) {
     if (!ALLOWED_DATA_SOURCES.includes(query[1] ?? "")) refuse("a query of a database other than Lessons or Project docs");
     return;
   }
-  const page = /^\/v1\/pages\/([^/]+)$/.exec(path);
+  const page = /^\/v1\/pages\/([0-9a-f-]{32,36})$/.exec(path);
   if (method === "PATCH" && page) {
     if (!knownPages.has(page[1] ?? "")) refuse("an update of a page that was not found in Lessons or Project docs");
     return;

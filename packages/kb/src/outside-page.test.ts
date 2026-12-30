@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startFakeNotion, type FakeNotion } from "./fake-notion.js";
-import { runOutsidePageCheck } from "./outsidePage.js";
+import { runOutsidePageCheck } from "./outside-page.js";
 import { OUTSIDE_PAGE_ID } from "./config.js";
 
 const TOKEN = "ntn_made-up-test-token-0000";

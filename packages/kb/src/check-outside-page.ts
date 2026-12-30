@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 import { resolveEnv } from "./env.js";
 import { KbError } from "./errors.js";
-import { runOutsidePageCheck } from "./outsidePage.js";
+import { runOutsidePageCheck } from "./outside-page.js";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

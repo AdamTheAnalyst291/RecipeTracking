@@ -36,6 +36,7 @@ export function createKbClient(options: { token: string; baseUrl?: string }): Kb
     try {
       response = await fetch(`${baseUrl}${path}`, {
         method,
+        redirect: "error", // never forward the token to another address
         headers: { authorization: `Bearer ${token}`, "notion-version": NOTION_VERSION, "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -71,9 +72,29 @@ export function createKbClient(options: { token: string; baseUrl?: string }): Kb
       ...(row.children.length > 0 ? { children: row.children } : {}),
     })) as PageJson;
 
+  // A relation id could point at any page the token can see, so each one must be a Project docs row.
+  async function checkTeaches(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const norm = (id: string) => id.replaceAll("-", "").toLowerCase();
+    const rows = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = (await send("POST", `/v1/data_sources/${PROJECT_DOCS_DATA_SOURCE_ID}/query`, { page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) })) as {
+        results?: PageJson[];
+        has_more?: boolean;
+        next_cursor?: string;
+      };
+      for (const r of page.results ?? []) if (typeof r.id === "string") rows.add(norm(r.id));
+      cursor = page.has_more ? page.next_cursor : undefined;
+    } while (cursor);
+    const stray = ids.find((id) => !rows.has(norm(id)));
+    if (stray) throw new KbError(`teaches: ${stray} is not a row of Project docs.`);
+  }
+
   return {
     async addLesson(input) {
       const row = buildRow(LESSON_FIELDS, input, "create");
+      await checkTeaches((input as { teaches?: string[] }).teaches ?? []);
       return toResult("created", await create(LESSONS_DATA_SOURCE_ID, row));
     },
 

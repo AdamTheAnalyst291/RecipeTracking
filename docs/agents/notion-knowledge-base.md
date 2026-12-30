@@ -21,7 +21,7 @@ Only once Adam has set `NOTION_KB_TOKEN` (below). If the command says it is not 
 Get-Content -Raw "<path to your row.json>" | node packages/kb/dist/cli.js add-lesson
 ```
 
-For a Project docs row use `upsert-project-doc` instead of `add-lesson`. On success it prints one line, for example `{"action":"created","id":"…","url":"https://www.notion.so/…"}`. Put that `url` in the PR description as `Lesson: <url>` (ADR-42's rule text comes from card KB6, not from this file).
+For a Project docs row use `upsert-project-doc` instead of `add-lesson`. On success it prints one line, for example `{"action":"created","id":"<page id>","url":"<page link>"}`. Put that `url` in the PR description as `Lesson: <url>` (ADR-42's rule text comes from card KB6, not from this file).
 
 ### Lessons row (all keys optional unless marked)
 
@@ -33,7 +33,7 @@ For a Project docs row use `upsert-project-doc` instead of `add-lesson`. On succ
   "project": "Kitchen app | Any project",
   "area": ["Azure", "Auth", "Terraform", "CI", "API", "Database", "Web", "Agents", "Testing"],
   "date": "2026-12-30",
-  "sourceCard": "https://trello.com/c/…",
+  "sourceCard": "https://trello.com/c/<card short id>",
   "reusable": false,
   "status": "Draft | Current | Out of date",
   "teaches": ["<Project docs page id>"],

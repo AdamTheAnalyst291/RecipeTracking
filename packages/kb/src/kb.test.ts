@@ -95,6 +95,18 @@ describe("addLesson", () => {
   });
 });
 
+describe("teaches", () => {
+  it("accepts a Project docs row and refuses any other page id", async () => {
+    const docRow = await client().upsertProjectDoc(doc);
+    const ok = await client().addLesson({ ...lesson, teaches: [docRow.id] });
+    expect(ok.action).toBe("created");
+    expect(notion.pages.at(-1)!.properties.Teaches).toEqual({ relation: [{ id: docRow.id }] });
+    const before = notion.pages.length;
+    await expect(client().addLesson({ ...lesson, teaches: ["11111111-1111-1111-1111-111111111111"] })).rejects.toThrow(/not a row of Project docs/);
+    expect(notion.pages).toHaveLength(before);
+  });
+});
+
 describe("upsertProjectDoc", () => {
   it("creates a row in Project docs with the real property names and types", async () => {
     const result = await client().upsertProjectDoc(doc);
@@ -146,6 +158,7 @@ describe("the guard: only the two databases", () => {
     expect(() => guardRequest("GET", `/v1/pages/${other}`, undefined, seen)).toThrow(KbError);
     expect(() => guardRequest("PATCH", `/v1/pages/${other}`, {}, seen)).toThrow(KbError);
     expect(() => guardRequest("POST", "/v1/search", {}, seen)).toThrow(KbError);
+    expect(() => guardRequest("PATCH", "/v1/pages/11111111-1111-1111-1111-111111111111?x=1", {}, new Set(["11111111-1111-1111-1111-111111111111"]))).toThrow(KbError);
     expect(() => guardRequest("GET", "/v1/users", undefined, seen)).toThrow(KbError);
     expect(() => guardRequest("GET", `/v1/blocks/${other}/children`, undefined, seen)).toThrow(KbError);
   });
