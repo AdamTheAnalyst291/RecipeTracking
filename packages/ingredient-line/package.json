@@ -1,0 +1,29 @@
+{
+  "name": "@kitchen/ingredient-line",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The raw ingredient-line parser behind the recipe-from-a-website import, importable by the API and by scripts outside it.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kitchen/db": "workspace:*",
+    "@kitchen/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12"
+  },
+  "files": [
+    "dist"
+  ]
+}

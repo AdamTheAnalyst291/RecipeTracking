@@ -208,6 +208,9 @@ importers:
       '@kitchen/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@kitchen/ingredient-line':
+        specifier: workspace:*
+        version: link:../../packages/ingredient-line
       '@kitchen/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -283,6 +286,19 @@ importers:
       '@types/mssql':
         specifier: 12.3.2
         version: 12.3.2
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+
+  packages/ingredient-line:
+    dependencies:
+      '@kitchen/db':
+        specifier: workspace:*
+        version: link:../db
+      '@kitchen/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
