@@ -1,0 +1,24 @@
+{
+  "name": "@kitchen/kb",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Child sessions add rows to the Knowledge base (Lessons, Project docs) through the scoped Notion connection (ADR-43).",
+  "bin": {
+    "kitchen-kb": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "kb": "pnpm run build && node dist/cli.js",
+    "check:outside-page": "pnpm run build && node dist/check-outside-page.js"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12"
+  },
+  "files": [
+    "dist"
+  ]
+}
