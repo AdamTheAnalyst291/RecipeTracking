@@ -16,7 +16,7 @@ The issue tracker is Trello and its labels are in `docs/agents/issue-tracker.md`
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `Claude can do` label (this repo's `ready-for-agent`) - no need for additional triage.
+3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `Claude can do` label (this repo's `ready-for-agent`) - no need for additional triage. A read-only session (no Trello write access) saves the spec in the shared notes folder and hands it to the parent session instead.
 
 <spec-template>
 
@@ -73,3 +73,5 @@ A description of the things that are out of scope for this spec.
 Any further notes about the feature.
 
 </spec-template>
+
+When the spec is done, the last thing you do is name `/to-tickets` as the next step and recommend it.
