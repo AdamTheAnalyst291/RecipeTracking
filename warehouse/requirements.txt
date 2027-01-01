@@ -432,9 +432,9 @@ dbt-protos==1.0.615 \
     #   dbt-adapters
     #   dbt-common
     #   dbt-core
-dbt-sqlserver[azure,pyodbc]==1.12.3 \
-    --hash=sha256:7164c3336954d496a38a76322b9b4abe8fd275d1e0d7257038753a054a533302 \
-    --hash=sha256:eb6d7b3fed3aab26699ae796afaf7f2d81113b25cee55d0f4339fd01349498e2
+dbt-sqlserver[azure,pyodbc]==1.12.4 \
+    --hash=sha256:5d39ff554b3716cf953fb8a255677c8f3d7f433473d31373eba07a4f2b509b39 \
+    --hash=sha256:9727e0e1496a68dcb9807bc56d0c4a346a480156be1414638e575fb0ee279f53
     # via -r requirements.in
 deepdiff==8.6.2 \
     --hash=sha256:186dcbd181e4d76cef11ab05f802d0056c5d6083c5a6748c1473e9d7481e183e \
